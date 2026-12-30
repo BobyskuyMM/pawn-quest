@@ -20,6 +20,7 @@
     dragon: { depth: 4, blunder: 0, noise: 0, time: 1300 },
     griffin: { depth: 5, blunder: 0, noise: 0, time: 2500 },
     hint: { depth: 3, blunder: 0, noise: 0, time: 700 },
+    reply: { depth: 2, blunder: 0, noise: 0, time: 500 }, // same horizon as `hint`, seen after a move
   };
 
   // Piece-square tables, white's view, rank 8 first.
@@ -173,12 +174,12 @@
     return out;
   }
 
-  // Runs in ~10 ms slices. `done(uci)` is called once unless the returned cancel() is called first.
+  // Runs in ~10 ms slices. `done(uci, {score, depth})` is called once unless the returned cancel() is called first.
   function think(game, levelName, done, minDelay) {
     const level = LEVELS[levelName], out = {}, start = Date.now();
     const it = search(game, level, Math.random, out);
     let cancelled = false;
-    const finish = () => setTimeout(() => { if (!cancelled) done(out.best || null); },
+    const finish = () => setTimeout(() => { if (!cancelled) done(out.best || null, out); },
       Math.max(0, (minDelay || 0) - (Date.now() - start)));
     const slice = () => {
       if (cancelled) return;
@@ -191,5 +192,28 @@
     return () => { cancelled = true; };
   }
 
-  return { LEVELS, evaluate, thinkSync, think };
+  // How good a move is against the best one, from the mover's side: {best, score, value, reply}.
+  const verdict = (game, uci) => {
+    const g = game.clone();
+    g.play(uci);
+    const st = g.status();
+    return { g, over: st.over, value: st.reason === 'mate' ? MATE : 0 };
+  };
+  function judgeSync(game, uci, rng) {
+    const top = thinkSync(game, 'hint', rng), v = verdict(game, uci);
+    if (v.over) return { best: top.best, score: top.score, value: v.value, reply: null };
+    const r = thinkSync(v.g, 'reply', rng);
+    return { best: top.best, score: top.score, value: -r.score, reply: r.best };
+  }
+  // The same in slices; returns cancel().
+  function judge(game, uci, done) {
+    let stop = think(game, 'hint', (best, top) => {
+      const v = verdict(game, uci);
+      if (v.over) { done({ best, score: top.score, value: v.value, reply: null }); return; }
+      stop = think(v.g, 'reply', (reply, r) => done({ best, score: top.score, value: -r.score, reply }));
+    });
+    return () => stop();
+  }
+
+  return { LEVELS, evaluate, thinkSync, think, judgeSync, judge };
 });

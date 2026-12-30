@@ -40,6 +40,22 @@ test('progress saved before the map grew still counts and opens the first new le
   assert.equal(p.unlocked('backrank'), false);
 });
 
+test('player name: asked once, cleaned, kept, cleared by a reset', () => {
+  const old = memory({ [KEY]: '{"stars":{"free":2},"game":null}' });
+  const p = new Progress(NODES, old);
+  assert.equal(p.data.name, null, 'an old save has not been asked yet');
+  p.setName('');
+  assert.equal(new Progress(NODES, old).data.name, '', 'skipping is remembered');
+  p.setName('  Марія \n  Анна  ');
+  assert.equal(new Progress(NODES, old).data.name, 'Марія Анна');
+  assert.equal(p.stars('free'), 2);
+  p.setName('я'.repeat(50));
+  assert.equal(p.data.name.length, 20);
+  p.reset();
+  assert.equal(new Progress(NODES, old).data.name, null);
+  assert.equal(new Progress(NODES, memory({ [KEY]: '{"stars":{},"name":{"a":1}}' })).data.name, null);
+});
+
 test('damaged or missing storage does not break the game', () => {
   for (const s of [null, memory({ [KEY]: '{oops' }), memory({ [KEY]: '{"stars":{"free":"x","zzz":3},"game":5}' })]) {
     const p = new Progress(NODES, s);
@@ -48,4 +64,10 @@ test('damaged or missing storage does not break the game', () => {
     p.complete('free', 2);
     assert.equal(p.stars('free'), 2);
   }
+});
+
+test('a saved game with a wrong side is dropped', () => {
+  const load = (side) => new Progress(NODES, memory({ [KEY]: JSON.stringify({ stars: {}, game: { bot: 'snail', side, moves: ['e2e4'] } }) })).data.game;
+  for (const side of ['', 'wb', 'x', null, ['w']]) assert.equal(load(side), null);
+  assert.equal(load('b').side, 'b');
 });

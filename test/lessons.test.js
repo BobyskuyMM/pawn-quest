@@ -96,6 +96,20 @@ test('fork, pin and promotion follow-ups win material after every accepted first
   });
 });
 
+test('win tasks: after any accepted first move the hints alone finish in time', () => {
+  eachTask((t, name) => {
+    if (!t.goal || t.goal.type !== 'win') return;
+    for (const first of accepted(new Session(t).game, t.goal)) {
+      const s = new Session(t), line = [first];
+      s.attempt(first);
+      while (!s.done) {
+        line.push(s.solution());
+        assert.equal(s.attempt(line.at(-1)).ok, true, `${name}: ${line.join(' ')}`);
+      }
+    }
+  });
+});
+
 const judged = (id, n, uci) => {
   const task = LESSONS[id].tasks[n - 1];
   return judge(new Session(task).game, uci, task.goal);

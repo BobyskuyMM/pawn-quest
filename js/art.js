@@ -36,6 +36,11 @@
     hint: icon('<path d="M9 18h6M10 21h4M8.500 14.500a6 6 0 1 1 7 0c-.6.600-1 1.300-1 2h-5c0-.700-.4-1.400-1-2z"/>'),
     undo: icon('<path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10H9"/>'),
     again: icon('<path d="M19 12a7 7 0 1 1-2-5M19 3v5h-5"/>'),
+    music: icon('<path d="M9 17.500V5.500l10-2v12M9 9l10-2"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/>'),
+    effects: icon('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>'),
+    off: icon('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>'),
+    first: icon('<path d="M18 5l-7 7 7 7M7 5v14"/>'),
+    last: icon('<path d="M6 5l7 7-7 7M17 5v14"/>'),
     lock: icon('<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>'),
   };
   const star = (on) => `<svg class="star${on ? ' on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500l2.900 6.100 6.600.900-4.800 4.600 1.200 6.700L12 17.600l-5.900 3.200 1.200-6.700L2.500 9.500l6.600-.900z"/></svg>`;

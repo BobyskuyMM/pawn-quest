@@ -144,7 +144,9 @@
       const exact = Endgame.probe(x);
       if (exact !== null) return exact;
       if (mated(x, 1)) return -500;
-      return ladder(x);
+      // The best step I still have after the king's most stubborn answer; repeating a position is no progress.
+      const next = Math.max(...x.legal().map((k) => after(x, k, (y) => Math.min(...y.legal().map((o) => after(y, o, ladder))))));
+      return next + ladder(x) / 100 + (g.keys.includes(x.key()) ? 100 : 0);
     });
     const good = g.legal().filter((m) => GOALS[goal.type](g, m, goal) === null);
     return toUci(good.map((m) => [score(m), m]).sort((a, b) => a[0] - b[0])[0][1]);

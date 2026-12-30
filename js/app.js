@@ -1,4 +1,4 @@
-// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>
+// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>  #/play
 (function () {
   'use strict';
   const { Game } = window.ChessRules;
@@ -6,6 +6,7 @@
   const { LESSONS, BOTS, REGIONS, NODES, demoSteps } = window.ChessContent;
   const { piece, NAMES, PORTRAITS, ICONS, star, stars } = window.ChessArt;
   const Board = window.ChessBoard;
+  const Sound = window.ChessSound;
 
   let storage = null;
   try { storage = window.localStorage; } catch (e) { /* blocked: progress lives in memory */ }
@@ -63,15 +64,62 @@
     exposes: 'Так не можна: твій король буде під шахом!',
     cannot: 'Туди ця фігура не ходить. Дивись на крапки.',
   };
+  const WHOM = { p: 'пішака', n: 'коня', b: 'слона', r: 'туру', q: 'ферзя' };
+  // Coach texts: what is wrong with a move (review) and why a hint is good (explain).
+  const REVIEW = {
+    allowsMate: () => 'Стій! Після цього ходу суперник поставить мат. Дивись на стрілку.',
+    missedMate: () => 'У тебе був мат в один хід! Хочеш його пошукати?',
+    stalemate: () => 'Це пат, нічия. А в тебе був кращий хід!',
+    draw: () => 'Після цього ходу буде нічия. А в тебе був кращий хід!',
+    hangsMoved: (r) => `Тут заберуть ${WHOM[r.piece]}: поле ${r.square} під боєм. Дивись на стрілку.`,
+    ignoredThreat: (r) => `Суперник нападає на ${WHOM[r.piece]} на ${r.square}, і цей хід не рятує.`,
+    leftGuard: (r) => `Після цього ходу суперник зможе забрати ${WHOM[r.piece]} на ${r.square}.`,
+    missedCapture: (r) => `Так можна, але зараз вигідно забрати ${WHOM[r.piece]} на ${r.square}.`,
+    allowsFork: () => 'Обережно, вилка! Суперник нападе на дві твої фігури відразу.',
+    weaker: () => 'Після такої відповіді суперника тобі стане важче. Є кращий хід.',
+    losesCastling: () => 'Якщо король піде зараз, рокіровки вже не буде. Може, спершу сховати його?',
+    earlyQueen: () => 'Ферзю ще зарано виходити: його почнуть ганяти. Спершу виведи коней і слонів.',
+  };
+  const EXPLAIN = {
+    mate: () => 'Це мат!',
+    promotes: () => 'Пішак стане сильною фігурою.',
+    castles: () => 'Рокіровка сховає короля і введе в гру туру.',
+    escapes: () => 'Так найкраще врятуватися від шаху.',
+    forks: () => 'Це вилка: напад на дві цілі відразу!',
+    takes: (r) => `Вигідно забрати ${WHOM[r.piece]} на ${r.square}.`,
+    saves: () => 'Суперник щось атакує, і цей хід рятує від втрат.',
+    develops: () => 'Нова фігура виходить у гру.',
+    centre: () => 'Пішак займає центр.',
+    checks: () => 'Шах! Суперник мусить рятувати короля.',
+    attacks: (r) => `Так ти нападаєш на ${WHOM[r.piece]} без захисту на ${r.square}.`,
+    solid: () => 'Він нічого не втрачає і покращує твою позицію.',
+  };
   const PRAISE = ['Чудово!', 'Так!', 'Влучно!', 'Молодець!', 'Саме так!', 'Блискуче!'];
 
   // ---------- Shared pieces of UI ----------
 
   const button = (id, label, cls, icon) => `<button type="button" class="btn ${cls || ''}" data-do="${id}">${icon ? ICONS[icon] : ''}<span>${label}</span></button>`;
 
+  const SOUND_MODES = { music: 'Звук: музика й ефекти', effects: 'Звук: лише ефекти', off: 'Звук вимкнено' };
+  const soundButton = () => `<button type="button" class="round sound" data-sound title="${SOUND_MODES[Sound.mode()]}" aria-label="${SOUND_MODES[Sound.mode()]}">${ICONS[Sound.mode()]}</button>`;
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sound]');
+    if (!b) return;
+    const mode = Sound.next();
+    b.title = SOUND_MODES[mode];
+    b.setAttribute('aria-label', SOUND_MODES[mode]);
+    b.innerHTML = ICONS[mode];
+  });
+
+  // The sound of the last move played in `game`.
+  function moveSound(game) {
+    const m = game.played[game.played.length - 1];
+    if (m) Sound.play(game.inCheck() ? 'check' : m.captured ? 'capture' : m.castle ? 'castle' : 'move');
+  }
+
   function shell(title, portrait) {
     app.innerHTML = `<main class="play">
-      <header class="bar"><a class="round" href="#/" aria-label="До карти">${ICONS.back}</a><h1>${title}</h1><div class="dots"></div></header>
+      <header class="bar"><a class="round" href="#/" aria-label="До карти">${ICONS.back}</a><h1>${title}</h1><div class="dots"></div>${soundButton()}</header>
       <div class="table"><div class="board-host"></div>
         <section class="panel">
           <div class="talk"><div class="who">${portrait}</div><p class="say" role="status"></p></div>
@@ -108,7 +156,8 @@
     document.addEventListener('keydown', esc);
     document.body.append(d);
     cleanup.push(close);
-    d.querySelector('button').focus();
+    d.querySelector('input, button').focus();
+    return { box: d, close };
   }
 
   const targetsOf = (game) => (from) => [...new Set(game.moves().filter((m) => m.startsWith(from)).map((m) => m.slice(2, 4)))];
@@ -129,22 +178,54 @@
   const lastMove = (game) => (game.played.length ? game.played[game.played.length - 1].uci : null);
   const before = (game) => { const g = game.clone(); g.undo(); return g; };
 
+  // ---------- Player's name: always set as text, never as HTML ----------
+
+  // Skipping keeps the name as it was. The phrases below use the name as the subject: Ukrainian names change in
+  // direct address ("Оленко!"), and a program cannot form that reliably.
+  function askName() {
+    const first = progress.data.name === null;
+    const { box, close } = dialog(`<form class="name-form"><h2>Як тебе звати?</h2>
+      <input type="text" maxlength="20" autocomplete="off" aria-label="Твоє ім’я" placeholder="Твоє ім’я">
+      <div class="row-btns"><button type="button" class="btn" data-pick="skip">${first ? 'Пропустити' : 'Скасувати'}</button><button class="btn main">Готово</button></div></form>`,
+    () => { if (first) progress.setName(''); greet(); });
+    const input = box.querySelector('input');
+    input.value = progress.data.name || '';
+    input.select();
+    box.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      progress.setName(input.value);
+      close();
+      greet();
+    });
+  }
+
+  function greet() {
+    const { name } = progress.data;
+    $('.hello span').textContent = name ? `Привіт! Цією стежкою мандрує ${name}.` : 'Привіт! Рушаймо стежкою?';
+    $('.hello button').textContent = name ? 'Змінити ім’я' : 'Додати ім’я';
+  }
+
   // ---------- Map ----------
 
   function showMap() {
     const current = progress.current();
     let n = 0;
     app.innerHTML = `<main class="map">
-      <header class="top"><h1>Пішак-мандрівник</h1><p>${star(true)} <b>${progress.total()}</b> із ${NODES.length * 3}</p></header>
+      <header class="top"><h1>Пішак-мандрівник</h1><p>${star(true)} <b>${progress.total()}</b> із ${NODES.length * 3} ${soundButton()}</p></header>
+      <div class="play-now"><p class="hello"><span></span> <button type="button" class="link" data-do="name"></button></p><a class="btn" href="#/play">${PORTRAITS.fox}<span>Вільна гра з ботом</span></a></div>
       <div class="trail"><svg class="path" aria-hidden="true"><path class="todo"/><path class="done"/></svg>
       ${REGIONS.map((r) => `<section class="region ${r.id}"><div class="sign"><h2>${r.title}</h2><p>${r.about}</p></div><ol>
         ${NODES.filter((x) => x.region === r.id).map((x) => nodeHtml(x, n++, current)).join('')}</ol></section>`).join('')}
       </div>
       <footer>${current ? '' : '<p class="finish">Усю стежку пройдено! Повертайся до будь-якого уроку чи суперника.</p>'}
         <button type="button" class="link" data-do="reset">Почати все спочатку</button></footer></main>`;
-    $('[data-do=reset]').onclick = () => dialog(`<h2>Почати все спочатку?</h2><p>Усі зірки зникнуть. Повернути їх не вийде.</p>
+    $('[data-do=reset]').onclick = () => dialog(`<h2>Почати все спочатку?</h2><p>Зірки, збережені партії та ім’я зникнуть. Повернути їх не вийде.</p>
       <div class="row-btns"><button type="button" class="btn" data-pick="">Ні, залишити</button><button type="button" class="btn danger" data-pick="yes">Так, стерти</button></div>`,
     (v) => { if (v === 'yes') { progress.reset(); route(); window.scrollTo(0, 0); } });
+
+    $('[data-do=name]').onclick = askName;
+    greet();
+    if (progress.data.name === null) askName();
 
     const draw = () => drawPath(current);
     draw();
@@ -216,6 +297,7 @@
       for (let k = start; k <= i; k++) if (steps[k].move) game.play(steps[k].move);
       const reveal = () => {
         board.show(game, { animate: !!step.move, last: step.move ? lastMove(game) : null });
+        if (step.move && !back) moveSound(game);
         board.mark('glow', step.marks || []);
         board.arrows(step.arrows);
       };
@@ -266,6 +348,7 @@
         board.arrows([]);
         dots(n + 1);
         say(text, 'yay');
+        Sound.play('right');
         const end = n === tasks.length - 1;
         actions([button('next', end ? 'Забрати зірки!' : 'Далі', 'main', 'next')], { next: () => (end ? result() : task(n + 1)) });
         focusMain();
@@ -275,6 +358,7 @@
           if (!board.side) return;
           const move = s.solution();
           if (!hinted) slip();
+          Sound.play('hint');
           hinted++;
           board.mark('glow', [move.slice(0, 2)]);
           if (hinted === 1) say(t.line ? 'Ходи цією фігурою.' : (!s.follow && !(s.long && s.game.played.length) && t.hint) || 'Поглянь на цю фігуру. Що вона може зробити?');
@@ -284,12 +368,13 @@
 
       if (t.quiz) {
         board.show(s.introMove ? before(s.game) : s.game, { animate: false });
-        if (s.introMove) later(() => board.show(s.game, { last: s.introMove }), 700);
+        if (s.introMove) later(() => { board.show(s.game, { last: s.introMove }); moveSound(s.game); }, 700);
         if (t.move) board.arrows([t.move]);
         actions(s.options.map((o, k) => button('o' + k, o, 'option')), Object.fromEntries(s.options.map((_, k) => ['o' + k, () => {
           if (s.answer(k).ok) finish(`${pick(PRAISE)} ${t.why}`);
           else {
             slip();
+            Sound.play('wrong');
             $(`[data-do=o${k}]`).disabled = true;
             say(s.options.length === 2 ? `Не зовсім. ${t.why}` : FEEDBACK.wrongAnswer, 'oops');
           }
@@ -300,7 +385,7 @@
       hintButton();
       if (s.introMove) {
         board.show(before(s.game), { animate: false });
-        later(() => { board.show(s.game, { last: s.introMove }); myTurn(); }, 700);
+        later(() => { board.show(s.game, { last: s.introMove }); moveSound(s.game); myTurn(); }, 700);
       } else {
         board.show(s.game, { animate: false });
         myTurn();
@@ -314,6 +399,7 @@
           slip();
           probe.play(uci);
           board.show(probe, { last: uci });
+          Sound.play('wrong');
           say(FEEDBACK[res.code], 'oops');
           later(() => {
             board.show(s.game, { last: lastMove(s.game), animate: res.code !== 'tooLong' });
@@ -328,13 +414,16 @@
         const text = res.why || pick(PRAISE);
         if (res.done && !res.reply) {
           board.show(s.game, { last: uci });
+          moveSound(s.game);
           finish(t.line ? `${text} Дебют зіграно!` : text);
           return;
         }
         board.show(before(s.game), { last: uci });
-        say(t.line ? text : s.long ? `${text} ${s.left === 1 ? 'Тепер постав мат!' : 'Продовжуй.'}` : `${text} А тепер забери здобич!`, 'yay');
+        moveSound(before(s.game));
+        say(t.line ? text : s.long ? `${text} ${s.left === 1 && t.goal.type === 'mateIn' ? 'Тепер постав мат!' : 'Продовжуй.'}` : `${text} А тепер забери здобич!`, 'yay');
         later(() => {
           board.show(s.game, { last: res.reply });
+          moveSound(s.game);
           if (res.done) finish(`${text} Дебют зіграно!`);
           else myTurn();
         }, t.line ? 900 : 1000);
@@ -345,13 +434,16 @@
       cleanup.splice(0).forEach((f) => f());
       const got = starsFor(slips, tasks.length);
       progress.complete(id, got);
+      Sound.play('star' + got);
       const next = progress.next(id);
-      say(got === 3 ? 'Три зірки! Неймовірно!' : got === 2 ? 'Дві зірки! Дуже добре.' : 'Урок пройдено! Повтори його, щоб здобути більше зірок.', 'yay');
+      const { name } = progress.data;
+      say(got === 3 ? (name ? `Неймовірно! ${name} здобуває три зірки!` : 'Три зірки! Неймовірно!') : got === 2 ? 'Дві зірки! Дуже добре.' : 'Урок пройдено! Повтори його, щоб здобути більше зірок.', 'yay');
       $('.extra').innerHTML = `<div class="prize">${stars(got)}</div>`;
       actions([
         next ? button('next', next.kind === 'bot' ? 'До суперника!' : 'Наступний урок', 'main', 'next') : '',
         button('again', 'Ще раз', '', 'again'),
-      ], { next: () => go(next), again: () => { slips = 0; demo(0); } });
+        button('play', 'Спробувати у грі', 'quiet'),
+      ], { play: () => { location.hash = '#/play'; }, next: () => go(next), again: () => { slips = 0; demo(0); } });
       focusMain();
     }
 
@@ -367,75 +459,205 @@
 
   // ---------- Bot game ----------
 
+  // With an id: a game on the map. Without: the free game, any strength, with a coach and no effect on the map.
   function showBot(id) {
-    const bot = BOTS[id];
-    shell(bot.title, PORTRAITS[id]);
+    const free = !id, slot = free ? 'free' : 'game', old = (free && progress.data.free) || {};
+    let botId = id || (Object.hasOwn(BOTS, old.bot) ? old.bot : 'snail'), bot = BOTS[botId];
+    let coach = free && old.coach !== false, tips = new Set();
+    let view = null; // number of moves shown while looking at the history, null at the latest position
+    let pending = null; // the child's move the coach is judging: {was, uci}
+    shell(free ? 'Вільна гра' : bot.title, PORTRAITS[botId]);
     let game = new Game(), side = 'w', stop = null, busy = false;
     cleanup.push(() => stop && stop());
     const board = new Board($('.board-host'), {
       targets: (from) => targetsOf(game)(from),
-      onMove: (from, to) => resolveMove(game, from, to, (uci) => { game.play(uci); moved(); }),
+      onMove: (from, to) => resolveMove(game, from, to, (uci) => (coach ? consider(uci) : accept(uci))),
     });
 
     const halt = () => { if (stop) stop(); stop = null; busy = false; };
 
+    const save = () => progress.setGame({ bot: botId, side, coach, moves: game.played.map((m) => m.uci) }, slot);
+    const forget = () => progress.setGame(free ? { bot: botId, side, coach, moves: [] } : null, slot);
+
+    function chooseBot(next) {
+      botId = next;
+      bot = BOTS[next];
+      $('.who').innerHTML = PORTRAITS[next];
+      say(bot.hello);
+    }
+
+    function setup() {
+      $('.extra').innerHTML = `<div class="levels" role="group" aria-label="Складність">${Object.keys(BOTS).map((b) =>
+        `<button type="button" data-level="${b}" aria-pressed="${b === botId}">${PORTRAITS[b]}<span>${BOTS[b].title.split(' ')[0]}</span></button>`).join('')}</div>
+        <p class="count">${bot.short}</p>
+        <button type="button" class="btn switch" data-coach aria-pressed="${coach}">Тренер пояснює невдалі ходи: ${coach ? 'так' : 'ні'}</button>`;
+      $('.extra').onclick = (e) => {
+        const level = e.target.closest('[data-level]');
+        if (level) chooseBot(level.dataset.level);
+        else if (e.target.closest('[data-coach]')) coach = !coach;
+        else return;
+        const focus = level ? `[data-level=${botId}]` : '[data-coach]';
+        setup();
+        $(focus).focus();
+      };
+    }
+
     function lobby() {
       halt();
+      view = pending = null;
       game = new Game();
       board.unlock(null);
       board.flip(false);
       board.arrows([]);
       board.show(game, { animate: false });
       say(bot.hello);
-      $('.extra').innerHTML = '';
+      $('.extra').onclick = null;
+      if (free) setup();
+      else $('.extra').innerHTML = '';
       const saved = restore();
       actions([
         saved ? button('go', 'Продовжити партію', 'main') : '',
         button('w', 'Граю білими', saved ? '' : 'main'),
         button('b', 'Граю чорними', saved ? '' : 'dark'),
-      ], { go: () => { side = saved.side; begin(saved.game); }, w: () => { side = 'w'; begin(new Game()); }, b: () => { side = 'b'; begin(new Game()); } });
+      ], { go: () => { side = saved.side; if (free) chooseBot(saved.bot); begin(saved.game); }, w: () => { side = 'w'; begin(new Game()); }, b: () => { side = 'b'; begin(new Game()); } });
     }
 
     function restore() {
-      const g = progress.data.game;
-      if (!g || g.bot !== id || !g.moves.length || !'wb'.includes(g.side)) return null;
+      const g = progress.data[slot];
+      if (!g || (free ? !Object.hasOwn(BOTS, g.bot) : g.bot !== id) || !g.moves.length || !['w', 'b'].includes(g.side)) return null;
       const replay = new Game();
-      return g.moves.every((m) => replay.play(m)) && !replay.status().over ? { side: g.side, game: replay } : null;
+      return g.moves.every((m) => replay.play(m)) && !replay.status().over ? { side: g.side, bot: g.bot, game: replay } : null;
     }
 
     function begin(g) {
       game = g;
+      tips = new Set();
+      $('.extra').onclick = (e) => {
+        const b = e.target.closest('[data-ply]');
+        if (b && !b.disabled) look(+b.dataset.ply);
+      };
       board.flip(side === 'b');
       say('Гра почалась. Хай щастить!');
+      controls();
+      refresh(false);
+      turn();
+    }
+
+    function controls() {
       actions([button('hint', 'Підказка', '', 'hint'), button('undo', 'Хід назад', '', 'undo'), button('fresh', 'Нова гра', 'quiet', 'again')], {
         hint, undo,
         fresh: () => {
           if (!game.played.length) { lobby(); return; }
           dialog('<h2>Почати нову гру?</h2><p>Ця партія не збережеться.</p><div class="row-btns"><button type="button" class="btn" data-pick="">Ні, граємо далі</button><button type="button" class="btn main" data-pick="yes">Так, нова гра</button></div>',
-            (v) => { if (v === 'yes') { progress.setGame(null); lobby(); } });
+            (v) => { if (v === 'yes') { forget(); lobby(); } });
         },
       });
-      refresh(false);
-      turn();
     }
 
     function refresh(animate) {
       board.arrows([]);
       board.mark('glow', []);
-      board.show(game, { animate, last: lastMove(game) });
+      const total = game.played.length, now = view === null ? total : view;
+      const shown = game.clone();
+      while (shown.played.length > now) shown.undo();
+      board.show(shown, { animate, last: lastMove(shown) });
+      const ply = (i) => `<button type="button" data-ply="${i + 1}"${i + 1 === now ? ' aria-current="true"' : ''}>${game.played[i].text}</button>`;
       const list = [];
-      game.played.forEach((m, i) => { if (i % 2) list[list.length - 1] += ` ${m.text}`; else list.push(`${i / 2 + 1}. ${m.text}`); });
-      $('.extra').innerHTML = `<div class="moves" tabindex="0" aria-label="Запис партії">${list.map((x) => `<span>${x}</span>`).join('') || 'Тут буде запис партії.'}</div>`;
-      $('.moves').scrollTop = 1e6;
+      for (let i = 0; i < total; i += 2) list.push(`<span>${i / 2 + 1}. ${ply(i)}${i + 1 < total ? ply(i + 1) : ''}</span>`);
+      const step = (to, label, icon, off) => `<button type="button" class="btn" data-ply="${to}" aria-label="${label}"${off ? ' disabled' : ''}>${ICONS[icon]}</button>`;
+      $('.extra').innerHTML = `<div class="moves" role="group" aria-label="Історія ходів">${list.join('') || 'Тут буде історія ходів.'}</div>
+        <div class="steps">${step(0, 'На початок', 'first', !now)}${step(now - 1, 'Попередній хід', 'back', !now)}${step(now + 1, 'Наступний хід', 'next', now === total)}${step(total, 'До останнього ходу', 'last', now === total)}</div>`;
+      const mark = $('.moves [aria-current]'), box = $('.moves');
+      if (mark) box.scrollTop = mark.offsetTop - box.clientHeight / 2 + mark.offsetHeight / 2;
       const u = $('[data-do=undo]');
       if (u) u.disabled = !game.played.some((_, i) => (i % 2 ? 'b' : 'w') === side);
+    }
+
+    // Shows the position after `n` moves. The game itself waits until the child returns or plays on from there.
+    function look(n) {
+      halt();
+      const focus = document.activeElement && document.activeElement.getAttribute('aria-label');
+      view = n < game.played.length ? n : null;
+      refresh(true);
+      const same = focus && $(`.steps [aria-label="${focus}"]:not(:disabled)`);
+      if (same) same.focus({ preventScroll: true });
+      if (view === null) { resume(); return; }
+      board.unlock(null);
+      say(n ? `Так було після ходу ${Math.ceil(n / 2)}. Якщо гратимеш звідси, пізніші ходи зникнуть.` : 'Це початок партії. Якщо гратимеш звідси, усі ходи зникнуть.');
+      actions([button('from', 'Грати звідси', 'main'), button('live', 'До останнього ходу')], {
+        from: () => {
+          while (game.played.length > n) game.undo();
+          view = pending = null;
+          controls();
+          refresh(false);
+          save();
+          say('Граємо звідси!');
+          turn();
+        },
+        live: () => look(game.played.length),
+      });
+    }
+
+    // Back at the latest position: go on with whatever was happening there.
+    function resume() {
+      const st = game.status();
+      if (pending) inspect();
+      else if (st.over) over(st, true);
+      else { controls(); refresh(false); turn(); }
     }
 
     function moved() {
       halt();
       refresh(true);
-      progress.setGame({ bot: id, side, moves: game.played.map((m) => m.uci) });
+      save();
       turn();
+    }
+
+    function accept(uci) {
+      game.play(uci);
+      moveSound(game);
+      moved();
+    }
+
+    // The coach looks at the child's move before the bot answers and offers to change a bad one.
+    function consider(uci) {
+      pending = { was: game.clone(), uci };
+      game.play(uci);
+      moveSound(game);
+      refresh(true);
+      save();
+      inspect();
+    }
+
+    function inspect() {
+      halt();
+      const { was, uci } = pending;
+      const pass = () => { pending = null; controls(); turn(); };
+      if (game.status().reason === 'mate') { pass(); return; }
+      board.unlock(null);
+      controls();
+      say('Дивлюся на твій хід…');
+      stop = window.ChessBot.judge(was, uci, (found) => {
+        stop = null;
+        const r = window.ChessCoach.review(was, uci, found);
+        if (!r || (r.soft && tips.has(r.code))) { pass(); return; }
+        Sound.play(r.soft ? 'hint' : 'wrong');
+        say(REVIEW[r.code](r), r.soft ? '' : 'oops');
+        board.arrows(r.reply ? [r.reply] : []);
+        board.mark('glow', r.square ? [r.square] : []);
+        const decide = (change) => {
+          if (r.soft) tips.add(r.code); // advice once per game, mistakes always
+          pending = null;
+          if (change) game.undo();
+          controls();
+          refresh(true);
+          save();
+          turn();
+          if (change) say('Спробуй інший хід. Якщо важко, тисни «Підказка».');
+        };
+        actions([button('change', 'Змінити хід', 'main', 'undo'), button('keep', 'Лишити так')], { change: () => decide(true), keep: () => decide(false) });
+        focusMain();
+      });
     }
 
     function turn() {
@@ -449,7 +671,7 @@
       }
       board.unlock(null);
       say(st.check ? 'Ой, мені шах! Думаю…' : 'Думаю…');
-      stop = window.ChessBot.think(game, bot.level, (uci) => { stop = null; game.play(uci); moved(); }, 650);
+      stop = window.ChessBot.think(game, bot.level, (uci) => { stop = null; accept(uci); }, 650);
     }
 
     function hint() {
@@ -459,33 +681,48 @@
       stop = window.ChessBot.think(game, 'hint', (uci) => {
         stop = null;
         busy = false;
+        Sound.play('hint');
         board.mark('glow', [uci.slice(0, 2)]);
         board.arrows([uci.slice(0, 4)]);
-        say('Спробуй такий хід. Здогадаєшся, чому він добрий?');
+        const r = window.ChessCoach.explain(game, uci);
+        say(`Спробуй такий хід. ${EXPLAIN[r.code](r)}`);
       });
     }
 
     // Back to the child's previous turn: takes the bot's answer back too.
     function undo() {
       halt();
+      pending = null;
       do game.undo(); while (game.played.length && game.side !== side);
       say('Твій хід.');
+      Sound.play('move');
+      controls(); // after a finished game the buttons are different
       moved();
     }
 
-    function over(st) {
-      progress.setGame(null);
+    // again: shown once more after looking at the history
+    function over(st, again) {
+      forget();
       board.unlock(null);
       const won = st.winner === side, got = won ? 3 : st.winner ? 1 : 2;
-      progress.complete(id, got);
-      const next = progress.next(id);
+      if (!free) progress.complete(id, got);
+      if (again) refresh(false);
+      else Sound.play(won ? 'win' : st.winner ? 'lose' : 'draw');
+      const next = free ? null : progress.next(id);
       const why = {
-        mate: won ? 'Мат! Перемога твоя!' : 'Мат. Цього разу виграв суперник.',
+        mate: won ? (progress.data.name ? `Мат! Перемагає ${progress.data.name}!` : 'Мат! Перемога твоя!') : 'Мат. Цього разу виграв суперник.',
         stalemate: 'Пат! Ходів немає, шаху немає. Нічия.',
         material: 'Нічия: фігур замало, щоб поставити мат.',
         repetition: 'Нічия: позиція повторилася тричі.',
         fifty: 'Нічия: 50 ходів без взяття і без ходів пішаками.',
       }[st.reason];
+      if (free) {
+        say(why + (won ? ' Спробуй сильнішого суперника!' : ' Можеш повернути хід і спробувати інакше.'), won ? 'yay' : '');
+        actions([button('again', 'Зіграти ще', 'main', 'again'), button('undo', 'Хід назад', '', 'undo'), button('map', 'До карти', 'quiet')],
+          { again: lobby, undo, map: () => { location.hash = '#/'; } });
+        focusMain();
+        return;
+      }
       const more = !next ? (won ? ' Ти на вершині! Уся стежка позаду.' : ' Стежку пройдено! Спробуй ще раз здобути перемогу.')
         : won ? '' : ' Партію дограно до кінця, тож стежка відкрита. Повертайся по перемогу!';
       say(why + more, won ? 'yay' : '');
@@ -506,7 +743,10 @@
     cleanup.splice(0).forEach((f) => f());
     const [, kind, id] = location.hash.split('/');
     const node = NODES.find((n) => n.kind === kind && n.id === id);
-    if (node && progress.unlocked(id)) {
+    if (kind === 'play') {
+      window.scrollTo(0, 0);
+      showBot();
+    } else if (node && progress.unlocked(id)) {
       window.scrollTo(0, 0);
       (kind === 'bot' ? showBot : showLesson)(id);
     } else showMap();

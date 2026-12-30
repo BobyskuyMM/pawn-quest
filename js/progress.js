@@ -7,7 +7,10 @@
 
   // The key keeps the game's first working name: changing it would lose saved progress.
   const KEY = 'chess-trail-v1';
-  const empty = () => ({ stars: {}, game: null });
+  const empty = () => ({ stars: {}, game: null, free: null, name: null });
+
+  // Player's name as shown on screen: one line, at most 20 characters.
+  const cleanName = (text) => Array.from(String(text).replace(/\s+/g, ' ').trim()).slice(0, 20).join('').trim();
 
   // `storage` is localStorage or null; when it is blocked or full, progress lives until the page closes.
   class Progress {
@@ -22,7 +25,11 @@
             const s = saved.stars[n.id];
             if (s >= 1 && s <= 3) this.data.stars[n.id] = Math.floor(s);
           }
-          if (saved.game && Array.isArray(saved.game.moves)) this.data.game = saved.game;
+          if (typeof saved.name === 'string') this.data.name = cleanName(saved.name);
+          for (const slot of ['game', 'free']) {
+            const g = saved[slot];
+            if (g && Array.isArray(g.moves) && ['w', 'b'].includes(g.side)) this.data[slot] = g;
+          }
         }
       } catch (e) { /* no storage or damaged data: start fresh */ }
     }
@@ -50,7 +57,11 @@
 
     total() { return Object.values(this.data.stars).reduce((a, b) => a + b, 0); }
 
-    setGame(game) { this.data.game = game; this.save(); }
+    // slot: 'game' for a bot on the map, 'free' for the free game (also remembers its settings)
+    setGame(game, slot = 'game') { this.data[slot] = game; this.save(); }
+
+    // name: null = not asked yet, '' = the child skipped the question
+    setName(text) { this.data.name = cleanName(text); this.save(); }
 
     reset() { this.data = empty(); this.save(); }
   }

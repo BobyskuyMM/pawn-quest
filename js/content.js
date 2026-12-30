@@ -353,7 +353,7 @@
       ],
       tasks: [
         { fen: START, side: 'w', line: ITALIAN, guided: true, text: 'Зіграй дебют за стрілками.' },
-        { fen: START, side: 'w', line: ITALIAN, text: 'Тепер по пам’яті. Якщо забудеш, тисни «Підказка».' },
+        { fen: START, side: 'w', line: ITALIAN, text: 'Тепер з пам’яті. Якщо забудеш, тисни «Підказка».' },
         { fen: 'rnbqk1nr/pppp1ppp/8/2b1p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1', text: 'Чорні забули захистити пішака. Скористайся!', goal: { type: 'freeCapture' }, solution: 'f3e5' },
         { fen: 'r1bqk2r/ppppbppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 1', text: 'Чорні зіграли інакше. Не біда! Дотримуйся плану: заховай короля.', goal: { type: 'castle', side: 'k' }, solution: 'e1g1' },
       ],
@@ -369,7 +369,7 @@
       tasks: [
         { fen: START, side: 'w', line: LONDON, guided: true, text: 'Зіграй дебют за стрілками.' },
         { fen: 'rnbqkb1r/ppp1pppp/5n2/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 1', text: 'Яку фігуру виводимо, поки пішак e2 не закрив їй дорогу? Постав її на f4.', goal: { type: 'moves', accept: ['c1f4'] }, solution: 'c1f4' },
-        { fen: START, side: 'w', line: LONDON, text: 'Тепер по пам’яті.' },
+        { fen: START, side: 'w', line: LONDON, text: 'Тепер з пам’яті.' },
         { fen: 'rnbqkb1r/ppp1pppp/8/3p3n/3P1B2/4P3/PPP2PPP/RN1QKBNR w KQkq - 0 1', text: 'Чорний кінь напав на слона, але сам лишився без захисту. Поглянь на свого ферзя!', goal: { type: 'freeCapture' }, solution: 'd1h5' },
       ],
     },
@@ -385,10 +385,10 @@
       ],
       tasks: [
         { fen: START, side: 'b', line: BLACK_E5, guided: true, text: 'Білі грають e4. Відповідай за стрілками.' },
-        { fen: START, side: 'b', line: BLACK_E5, text: 'Те саме по пам’яті.' },
+        { fen: START, side: 'b', line: BLACK_E5, text: 'Те саме з пам’яті.' },
         { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 1', text: 'Кінь напав на пішака e5. Захисти його.', goal: { type: 'safe', protect: 'e5', not: ['f7f6'] }, solution: 'b8c6' },
         { fen: START, side: 'b', line: BLACK_D5, guided: true, text: 'Білі грають d4. Відповідай за стрілками.' },
-        { fen: START, side: 'b', line: BLACK_D5, text: 'І це теж по пам’яті. Останній крок!' },
+        { fen: START, side: 'b', line: BLACK_D5, text: 'І це теж з пам’яті. Останній крок!' },
       ],
     },
 
@@ -587,7 +587,7 @@
       ],
       tasks: [
         { fen: START, side: 'w', line: FOUR_KNIGHTS, guided: true, text: 'Зіграй дебют за стрілками.' },
-        { fen: START, side: 'w', line: FOUR_KNIGHTS, text: 'Тепер по пам’яті.' },
+        { fen: START, side: 'w', line: FOUR_KNIGHTS, text: 'Тепер з пам’яті.' },
         { fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 0 1', text: 'Коні вже вийшли. Виведи слона!', goal: { type: 'develop' }, solution: 'f1b5' },
         { fen: 'r1bqkbnr/ppp2ppp/2np4/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 0 1', text: 'Чорні пішли пішаком d. Тепер коня c6 можна зв’язати!', goal: { type: 'pin', target: 'c6' }, solution: 'f1b5' },
         { fen: 'r1bqk1nr/pppp1ppp/8/2b1n3/4P3/2N5/PPPP1PPP/R1BQKB1R w KQkq - 0 1', text: 'Чорні щойно забрали твого коня на e5. Поверни фігуру вилкою!', goal: { type: 'fork' }, follow: true, solution: 'd2d4' },
