@@ -8,7 +8,9 @@ const { LESSONS, BOTS, demoSteps } = require('../../js/content.js');
 const { FEEDBACK, WHOM, REVIEW, EXPLAIN, PRAISE, SAY } = require('../../js/phrases.js');
 const { spoken } = require('../../js/speech.js');
 
-const RECIPE = 1; // increase when generate.py changes how the audio sounds: everything is recorded again
+// Increase when generate.py changes how all the audio sounds: everything is recorded, and downloaded by every player, again.
+// For a change that concerns some texts only, give those a new take in retakes.txt.
+const RECIPE = 1;
 
 // ---------- What the game says ----------
 
@@ -96,16 +98,26 @@ function pronounce(text, lex) {
   return say;
 }
 
+// retakes.txt: lines "text | 2" for texts recorded again although nothing about their pronunciation changed here. The new
+// file name makes players who have the old recording in their cache download the new one.
+function retakes() {
+  return new Map(load('retakes.txt').map((line) => {
+    const [, text, take] = line.match(/^(.+?)\s*\|\s*([2-9]|[1-9]\d+)$/) || [];
+    if (!text) throw new Error(`retakes.txt: "${line}" is not "text | number"`);
+    return [text, Number(take)];
+  }));
+}
+
 // -> [{text, say, before, after, file}]. The file name depends on everything that shapes the sound, so a changed stress
 // gives a new name too.
 function recordings() {
-  const lex = lexicon();
+  const lex = lexicon(), takes = retakes();
   return collect().map(({ text, before, after }) => {
     const [say, pre, post] = [text, before, after].map((s) => pronounce(s, lex));
-    const file = crypto.createHash('sha256').update(JSON.stringify([RECIPE, pre, say, post])).digest('hex').slice(0, 12) + '.mp3';
+    const file = crypto.createHash('sha256').update(JSON.stringify([RECIPE, pre, say, post, ...(takes.has(text) ? [takes.get(text)] : [])])).digest('hex').slice(0, 12) + '.mp3';
     return { text, say, before: pre, after: post, file };
   });
 }
 
-module.exports = { collect, lexicon, pronounce, recordings };
+module.exports = { collect, lexicon, pronounce, retakes, recordings };
 if (require.main === module) console.log(JSON.stringify(recordings()));

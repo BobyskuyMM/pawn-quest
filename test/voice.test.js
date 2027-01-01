@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const VOICES = require('../js/voices.js');
 const { REVIEW, EXPLAIN, WHOM, LIVE } = require('../js/phrases.js');
-const { collect, lexicon, pronounce, recordings } = require('../tools/voice/texts.js');
+const { collect, lexicon, pronounce, retakes, recordings } = require('../tools/voice/texts.js');
 
 const ROOT = path.join(__dirname, '..');
 const AUDIO = path.join(ROOT, 'audio');
@@ -53,4 +53,10 @@ test('stresses come only from the reviewed list', () => {
 test('every choice between two stresses belongs to a text of the game', () => {
   const texts = new Set(collect().map((t) => t.text));
   assert.deepEqual([...lexicon().readings.keys()].filter((t) => !texts.has(t)), []);
+});
+
+test('every retake belongs to a text of the game', () => {
+  const texts = new Set(collect().map((t) => t.text));
+  assert.ok(retakes().size > 0);
+  assert.deepEqual([...retakes().keys()].filter((t) => !texts.has(t)), []);
 });

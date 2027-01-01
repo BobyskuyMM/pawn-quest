@@ -1,4 +1,4 @@
-// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>  #/play  #/basics  #/parents  #/welcome
+// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/lesson/<id>/play  #/bot/<id>  #/play  #/basics  #/parents  #/welcome
 (function () {
   'use strict';
   const { Game } = window.ChessRules;
@@ -68,7 +68,7 @@
 
   function shell(title, portrait, back = '#/') {
     app.innerHTML = `<main class="play">
-      <header class="bar"><a class="round" href="${back}" aria-label="${back === '#/' ? 'До карти' : 'До списку фігур'}">${ICONS.back}</a><h1>${title}</h1><div class="dots"></div>${soundButton()}</header>
+      <header class="bar"><a class="round" href="${back}" aria-label="${{ '#/': 'До карти', '#/basics': 'До списку фігур' }[back] || 'До уроку'}">${ICONS.back}</a><h1>${title}</h1><div class="dots"></div>${soundButton()}</header>
       <div class="table"><div class="board-host"></div>
         <section class="panel">
           <div class="talk"><div class="who">${portrait}</div><p class="say" role="status"></p><button type="button" class="round read" data-read hidden></button></div>
@@ -307,7 +307,7 @@
     app.innerHTML = `<header class="bar"><a class="round" href="#/" aria-label="До карти">${ICONS.back}</a><h1>Батькам</h1></header>
       <main class="parents">
       <section><h2>Чого вчить гра</h2>
-        <p>Гра для дітей 7–9 років, які вже знають, як ходять фігури. Для тих, хто ще не знає, є окремий розділ «${BASICS.title}»: він необов’язковий і відкритий завжди. Уроків на карті: ${NODES.filter((n) => n.kind === 'lesson').length}, суперників-ботів: ${Object.keys(BOTS).length}. Є й вільна гра з підказками тренера.</p>
+        <p>Гра для дітей 7–9 років, які вже знають, як ходять фігури. Для тих, хто ще не знає, є окремий розділ «${BASICS.title}»: він необов’язковий і відкритий завжди. Уроків на карті: ${NODES.filter((n) => n.kind === 'lesson').length}, суперників-ботів: ${Object.keys(BOTS).length}. Є й вільна гра з підказками тренера, а позицію з розв’язаного завдання часто можна дограти до кінця.</p>
         <p>Розділи карти незалежні: почати можна з будь-якого. Усередині розділу уроки відкриваються по черзі, а після них чекає суперник, якщо він там є. Порядок розділів на карті лише радить, куди йти далі.</p>
         ${[BASICS, ...REGIONS].map((r) => `<h3>${r.title}</h3><p>${r.about}${r.level ? `. Складність: ${['', 'легка', 'середня', 'висока'][r.level]}` : ''}</p><ul>${r.lessons.map((id) =>
           `<li>${LESSONS[id].title}<small>${LESSONS[id].short}</small></li>`).join('')}</ul>`).join('')}</section>
@@ -465,6 +465,11 @@
 
   // ---------- Lesson ----------
 
+  // A solved task whose position is played on against a bot: {id, n, slips, session, game}. The lesson waits at that task;
+  // `game` is the unfinished game, kept like the saved ones but only until the child leaves the lesson.
+  let paused = null;
+  let partner = 'fox'; // the bot chosen last for that
+
   function showLesson(id) {
     const lesson = LESSONS[id], steps = demoSteps(lesson), tasks = lesson.tasks;
     const basic = BASICS.lessons.includes(id);
@@ -484,6 +489,7 @@
 
     // ----- Explanation -----
     function demo(i, back) {
+      paused = null;
       cleanup.splice(0).forEach((f) => f());
       dots(-1);
       $('.extra').innerHTML = `<p class="count">Пояснення: ${i + 1} з ${steps.length}</p>`;
@@ -516,10 +522,12 @@
     }
 
     // ----- Tasks -----
-    function task(n) {
+    // back: the paused task, already solved
+    function task(n, back) {
       cleanup.splice(0).forEach((f) => f());
+      paused = back || null;
       const t = tasks[n];
-      session = new Session(t);
+      session = back ? back.session : new Session(t);
       const s = session;
       let missed = 0, hinted = 0;
       const slip = () => { if (!t.guided && missed < 2) { missed++; slips++; } };
@@ -533,7 +541,7 @@
         $('.extra').innerHTML = `<p class="count">Завдання ${n + 1} з ${tasks.length}. ${s.side === 'w' ? 'Ти граєш білими.' : 'Ти граєш чорними.'}${s.long && !s.done ? ` Залишилось ходів: ${s.left}.` : ''}</p>`;
       };
       rows();
-      say(t.text);
+      if (!back) say(t.text);
 
       const myTurn = () => {
         hinted = 0;
@@ -547,11 +555,22 @@
         board.arrows([]);
         dots(n + 1);
         say(text, 'yay');
-        Sound.play('right');
+        if (!back) Sound.play('right');
         const end = n === tasks.length - 1;
-        actions([button('next', end ? 'Забрати зірки!' : 'Далі', 'main', 'next')], { next: () => (end ? result() : task(n + 1)) });
+        actions([button('next', end ? 'Забрати зірки!' : 'Далі', 'main', 'next'), s.playable ? button('on', 'Дограти') : ''], {
+          next: () => (end ? result() : task(n + 1)),
+          on: () => {
+            paused = back || { id, n, slips, session: s, game: null };
+            location.hash = `#/lesson/${id}/play`;
+          },
+        });
         focusMain();
       };
+      if (back) {
+        board.show(s.game, { animate: false, last: lastMove(s.game) });
+        finish(SAY.solved);
+        return;
+      }
       const hintButton = () => actions([button('hint', 'Підказка', '', 'hint')], {
         hint: () => {
           if (!board.side) return;
@@ -631,6 +650,7 @@
 
     function result() {
       cleanup.splice(0).forEach((f) => f());
+      paused = null;
       const got = starsFor(slips, tasks.length);
       progress.complete(id, got);
       Sound.play('star' + got);
@@ -647,7 +667,10 @@
       if (name === null) later(() => askName(focusMain), 2000); // the stars first
     }
 
-    demo(0);
+    if (paused) {
+      slips = paused.slips;
+      task(paused.n, paused);
+    } else demo(0);
   }
 
   function focusMain() {
@@ -663,14 +686,24 @@
   // ---------- Bot game ----------
 
   // With an id: a game on the map. Without: the free game, any strength, with a coach and no effect on the map.
-  function showBot(id) {
-    const free = !id, slot = free ? 'free' : 'game', old = (free && progress.data.free) || {};
+  // on: the free game from the position of a solved task (see `paused`); it does not touch the saved games.
+  function showBot(id, on) {
+    const free = !id, slot = free ? 'free' : 'game', settings = (free && progress.data.free) || {};
+    const old = on ? on.game || { bot: partner, coach: settings.coach } : settings;
+    const fen = on && on.session.game.fen();
+    const start = () => (on ? new Game(fen) : new Game());
+    const shift = start().side === 'b' ? 1 : 0; // Black moves first: the first move is the second half of its pair
+    const saved = () => (on ? on.game : progress.data[slot]);
+    const store = (g) => { if (on) on.game = g; else progress.setGame(g, slot); };
     let botId = id || (has(BOTS, old.bot) ? old.bot : 'snail'), bot = BOTS[botId];
     let coach = free && old.coach !== false, tips = new Set();
     let view = null; // number of moves shown while looking at the history, null at the latest position
     let pending = null; // the child's move the coach is judging: {was, uci}
-    shell(free ? 'Вільна гра' : bot.title, PORTRAITS[botId]);
-    let game = new Game(), side = 'w', stop = null, busy = false;
+    shell(on ? 'Догравання' : free ? 'Вільна гра' : bot.title, PORTRAITS[botId], on ? `#/lesson/${on.id}` : '#/');
+    // Back in the browser's history, where the lesson is: a new entry would bring the child here again on the way to the map.
+    const toLesson = () => history.back();
+    if (on) $('.bar a').onclick = (e) => { e.preventDefault(); toLesson(); };
+    let game = start(), side = on ? on.session.side : 'w', stop = null, busy = false;
     cleanup.push(() => stop && stop());
     const board = new Board($('.board-host'), {
       targets: (from) => targetsOf(game)(from),
@@ -679,12 +712,13 @@
 
     const halt = () => { if (stop) stop(); stop = null; busy = false; };
 
-    const save = () => progress.setGame({ bot: botId, side, coach, moves: game.played.map((m) => m.uci) }, slot);
-    const forget = () => progress.setGame(free ? { bot: botId, side, coach, moves: [] } : null, slot);
+    const save = () => store({ bot: botId, side, coach, moves: game.played.map((m) => m.uci) });
+    const forget = () => store(free ? { bot: botId, side, coach, moves: [] } : null);
 
     function chooseBot(next) {
       botId = next;
       bot = BOTS[next];
+      if (on) partner = next;
       $('.who').innerHTML = PORTRAITS[next];
       say(bot.hello);
     }
@@ -708,27 +742,35 @@
     function lobby() {
       halt();
       view = pending = null;
-      game = new Game();
+      game = start();
       board.unlock(null);
-      board.flip(false);
+      board.flip(!!on && side === 'b');
       board.arrows([]);
+      board.mark('glow', []);
       board.show(game, { animate: false });
-      say(bot.hello);
+      say(on ? [SAY.playOn, side === 'b' ? SAY.playBlack : SAY.playWhite] : bot.hello);
       $('.extra').onclick = null;
       if (free) setup();
       else $('.extra').innerHTML = '';
-      const saved = restore();
+      const found = restore();
+      const go = () => { side = found.side; if (free) chooseBot(found.bot); begin(found.game); };
+      const goOn = found ? button('go', 'Продовжити партію', 'main') : '';
+      if (on) {
+        actions([goOn, button('start', found ? 'Спочатку' : 'Граємо!', found ? '' : 'main'), button('lesson', 'До уроку', 'quiet')],
+          { go, start: () => begin(start()), lesson: toLesson });
+        return;
+      }
       actions([
-        saved ? button('go', 'Продовжити партію', 'main') : '',
-        button('w', 'Граю білими', saved ? '' : 'main'),
-        button('b', 'Граю чорними', saved ? '' : 'dark'),
-      ], { go: () => { side = saved.side; if (free) chooseBot(saved.bot); begin(saved.game); }, w: () => { side = 'w'; begin(new Game()); }, b: () => { side = 'b'; begin(new Game()); } });
+        goOn,
+        button('w', 'Граю білими', found ? '' : 'main'),
+        button('b', 'Граю чорними', found ? '' : 'dark'),
+      ], { go, w: () => { side = 'w'; begin(new Game()); }, b: () => { side = 'b'; begin(new Game()); } });
     }
 
     function restore() {
-      const g = progress.data[slot];
+      const g = saved();
       if (!g || (free ? !has(BOTS, g.bot) : g.bot !== id) || !g.moves.length || !['w', 'b'].includes(g.side)) return null;
-      const replay = new Game();
+      const replay = start();
       return g.moves.every((m) => replay.play(m)) && !replay.status().over ? { side: g.side, bot: g.bot, game: replay } : null;
     }
 
@@ -747,11 +789,11 @@
     }
 
     function controls() {
-      actions([button('hint', 'Підказка', '', 'hint'), button('undo', 'Хід назад', '', 'undo'), button('fresh', 'Нова гра', 'quiet', 'again')], {
-        hint, undo,
+      actions([button('hint', 'Підказка', '', 'hint'), button('undo', 'Хід назад', '', 'undo'), button('fresh', on ? 'Спочатку' : 'Нова гра', 'quiet', 'again'), on ? button('lesson', 'До уроку', 'quiet') : ''], {
+        hint, undo, lesson: toLesson,
         fresh: () => {
           if (!game.played.length) { lobby(); return; }
-          dialog('<h2>Почати нову гру?</h2><p>Ця партія не збережеться.</p><div class="row-btns"><button type="button" class="btn" data-pick="">Ні, граємо далі</button><button type="button" class="btn main" data-pick="yes">Так, нова гра</button></div>',
+          dialog(`<h2>${on ? 'Почати спочатку?' : 'Почати нову гру?'}</h2><p>Ця партія не збережеться.</p><div class="row-btns"><button type="button" class="btn" data-pick="">Ні, граємо далі</button><button type="button" class="btn main" data-pick="yes">${on ? 'Так, спочатку' : 'Так, нова гра'}</button></div>`,
             (v) => { if (v === 'yes') { forget(); lobby(); } });
         },
       });
@@ -766,15 +808,17 @@
       board.show(shown, { animate, last: lastMove(shown) });
       const ply = (i) => `<button type="button" data-ply="${i + 1}"${i + 1 === now ? ' aria-current="true"' : ''}>${game.played[i].text}</button>`;
       const list = [];
-      for (let i = 0; i < total; i += 2) list.push(`<span>${i / 2 + 1}. ${ply(i)}${i + 1 < total ? ply(i + 1) : ''}</span>`);
+      for (let i = -shift; i < total; i += 2) if (total) list.push(`<span>${(i + shift) / 2 + 1}. ${i < 0 ? '… ' : ply(i)}${i + 1 < total ? ply(i + 1) : ''}</span>`);
       const step = (to, label, icon, off) => `<button type="button" class="btn" data-ply="${to}" aria-label="${label}"${off ? ' disabled' : ''}>${ICONS[icon]}</button>`;
       $('.extra').innerHTML = `<div class="moves" role="group" aria-label="Історія ходів">${list.join('') || 'Тут буде історія ходів.'}</div>
         <div class="steps">${step(0, 'На початок', 'first', !now)}${step(now - 1, 'Попередній хід', 'back', !now)}${step(now + 1, 'Наступний хід', 'next', now === total)}${step(total, 'До останнього ходу', 'last', now === total)}</div>`;
       const mark = $('.moves [aria-current]'), box = $('.moves');
       if (mark) box.scrollTop = mark.offsetTop - box.clientHeight / 2 + mark.offsetHeight / 2;
       const u = $('[data-do=undo]');
-      if (u) u.disabled = !game.played.some((_, i) => (i % 2 ? 'b' : 'w') === side);
+      if (u) u.disabled = !canUndo();
     }
+
+    const canUndo = () => game.played.some((_, i) => ((i + shift) % 2 ? 'b' : 'w') === side);
 
     // Shows the position after `n` moves. The game itself waits until the child returns or plays on from there.
     function look(n) {
@@ -786,7 +830,7 @@
       if (same) same.focus({ preventScroll: true });
       if (view === null) { resume(); return; }
       board.unlock(null);
-      say(n ? LIVE.history(Math.ceil(n / 2)) : SAY.atStart);
+      say(n ? LIVE.history(Math.ceil((n + shift) / 2)) : SAY.atStart);
       actions([button('from', 'Грати звідси', 'main'), button('live', 'До останнього ходу')], {
         from: () => {
           while (game.played.length > n) game.undo();
@@ -918,8 +962,9 @@
       }[st.reason];
       if (free) {
         say([why, won ? SAY.stronger : SAY.undoAndRetry], won ? 'yay' : '');
-        actions([button('again', 'Зіграти ще', 'main', 'again'), button('undo', 'Хід назад', '', 'undo'), button('map', 'До карти', 'quiet')],
-          { again: lobby, undo, map: () => { location.hash = '#/'; } });
+        actions([button('again', on ? 'Спочатку' : 'Зіграти ще', on ? '' : 'main', 'again'), canUndo() ? button('undo', 'Хід назад', '', 'undo') : '',
+          on ? button('lesson', 'До уроку', 'main') : button('map', 'До карти', 'quiet')],
+        { again: lobby, undo, lesson: toLesson, map: () => { location.hash = '#/'; } });
         focusMain();
         return;
       }
@@ -940,7 +985,8 @@
   function route() {
     reader.quit();
     cleanup.splice(0).forEach((f) => f());
-    const [, kind, id] = location.hash.split('/');
+    const [, kind, id, more] = location.hash.split('/');
+    if (kind !== 'lesson' || (paused && paused.id !== id)) paused = null;
     const node = [...NODES, ...BASIC_NODES].find((n) => n.kind === kind && n.id === id);
     if (kind === 'play') {
       window.scrollTo(0, 0);
@@ -956,7 +1002,10 @@
       showWelcome();
     } else if (node && progress.unlocked(id)) {
       window.scrollTo(0, 0);
-      (kind === 'bot' ? showBot : showLesson)(id);
+      if (kind === 'bot') showBot(id);
+      else if (more !== 'play') showLesson(id);
+      else if (paused) showBot(null, paused);
+      else location.replace(`#/lesson/${id}`); // reloaded: which task it was is not known any more
     } else if (progress.isNew()) location.replace('#/welcome');
     else showMap();
   }

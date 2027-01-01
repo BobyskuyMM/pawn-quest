@@ -15,3 +15,4 @@
 - One unfinished game per bot (now one slot for all).
 - Confirm region difficulty levels.
 - Online two-player release (branch `online-relay`): deploy the relay, test on two phones, legal check of the privacy text.
+- Build the endgame tables in slices: the first use can freeze a slow tablet for a few seconds.

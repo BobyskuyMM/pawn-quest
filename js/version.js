@@ -5,5 +5,5 @@
   else root.ChessVersion = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  return '1.0.1';
+  return '1.0.2';
 });

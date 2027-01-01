@@ -1,4 +1,5 @@
-// Exact knowledge of the endings King + queen / rook / pawn against a lone king (White is the strong side).
+// Exact knowledge of the endings King + queen / rook / pawn against a lone king.
+// The tables have White as the strong side; a position where it is Black is looked up mirrored.
 // Tables are built on first use by working back from the mates. No DOM.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./rules.js'));
@@ -122,21 +123,55 @@
   function piece(type) { return cache[type] || (cache[type] = buildPiece(type)); }
   function pawns(file) { return cache['p' + file] || (cache['p' + file] = buildPawn(file)); }
 
-  // null: not one of these endings. Otherwise 0 = White does not win, else distance (smaller = sooner).
+  // The side with the queen, rook or pawn (0 White, 1 Black), or null when it is not one of these endings.
+  function strongSide(g) {
+    let found = null;
+    for (let s = 0; s < 120; s++) {
+      const p = s & 0x88 ? 0 : g.board[s];
+      if (!p || (p & 7) === K) continue;
+      if (found !== null || ![Q, R, P].includes(p & 7)) return null;
+      found = p & 8 ? 1 : 0;
+    }
+    return found;
+  }
+
+  // null: not one of these endings. Otherwise 0 = the strong side does not win, else distance (smaller = sooner).
   function probe(g) {
+    const strong = strongSide(g);
+    if (strong === null) return null;
     let wk = -1, bk = -1, x = -1, type = 0;
     for (let s = 0; s < 120; s++) {
       if (s & 0x88 || !g.board[s]) continue;
-      const p = g.board[s], sq = (s & 7) + 8 * (s >> 4);
-      if (p === K) wk = sq;
-      else if (p === (K | 8)) bk = sq;
-      else if (type || ![Q, R, P].includes(p)) return null;
-      else { type = p; x = sq; }
+      const p = g.board[s], sq = (s & 7) + 8 * (strong ? 7 - (s >> 4) : s >> 4);
+      if ((p & 7) !== K) { type = p & 7; x = sq; }
+      else if ((p & 8 ? 1 : 0) === strong) wk = sq;
+      else bk = sq;
     }
-    if (!type) return null;
-    if (type === P) return pawns(x & 7)[g.turn ? 'lost' : 'won'][x >> 3][wk * 64 + bk];
-    return piece(type)[g.turn ? 'lost' : 'won'][at(wk, bk, x)];
+    const table = g.turn === strong ? 'won' : 'lost';
+    if (type === P) return pawns(x & 7)[table][x >> 3][wk * 64 + bk];
+    return piece(type)[table][at(wk, bk, x)];
   }
 
-  return { probe };
+  const WON = 5000; // centipawns: more than any material, less than a mate the search has found
+
+  // The best move of the side to move: {move, score}, null when it is not one of these endings. In a draw the strong side
+  // gets no move (the tables know none that wins), the lone king one that keeps the draw.
+  function best(g) {
+    const strong = strongSide(g);
+    if (strong === null) return null;
+    const attack = g.turn === strong;
+    let move = null, top = -Infinity, won = false;
+    for (const m of g.legal()) {
+      g.make(m);
+      const far = probe(g) || 0; // null: the piece is gone or became a bishop or a knight, a draw
+      // A promotion is nearer to mate than any other way; a position seen before is no progress.
+      const v = attack ? (far ? (m.promo ? 500 + m.promo : 0) - far - (g.keys.includes(g.key()) ? 200 : 0) : -Infinity) : far || Infinity;
+      g.unmake();
+      // Among equal draws the lone king takes what is free.
+      if (v > top || (v === Infinity && m.captured && !move.captured)) { top = v; move = m; won = attack || v < Infinity; }
+    }
+    return { move, score: won ? (attack ? WON : -WON) : 0 };
+  }
+
+  return { probe, best };
 });

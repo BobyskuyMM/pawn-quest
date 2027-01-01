@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 from unicodedata import normalize
@@ -23,12 +24,27 @@ SPEED = 0.95
 # ipa_uk understands only this stress mark. The default of ukrainian_word_stress is another one (U+00B4): it passes
 # through as a symbol the model was never trained on, and every vowel then sounds unstressed.
 STRESS = '\u0301'
+VOWELS = 'aɐeɛiɪoɔuʊ'
+STOPS = 'tdkpbɡ'
+HISSES = 'xʃszʒfɣɦ'
+STEP = RATE // 100  # 10 ms
+LEAD = 13 * STEP  # the sound comes this much earlier than the durations say
+# Words where the model makes the last vowel longer and higher, so that the stress is heard there although it is marked on the
+# first one («ходу»). For every sound from the first vowel on: units of duration (None: as it is), pitch from and to, in Hz.
+FIRST = {'ˈxɔdʊ': {'ɔ': (6, 130, 165), 'd': (None, 165, 145), 'ʊ': (3, 135, 108)}}
 
 
 def phonemes(text):
     from ipa_uk import ipa
     # The typographic apostrophe would make the consonant before it soft.
     return ipa(normalize('NFKC', text.replace('+', STRESS).replace('’', "'"))).strip()
+
+
+def measure(wave):
+    """For every 10 ms: loudness, and how often the signal changes its sign (often in a hiss, seldom in a voiced sound)."""
+    import numpy as np
+    rows = wave[:len(wave) // STEP * STEP].reshape(-1, STEP)
+    return np.sqrt((rows ** 2).mean(1)), (np.diff(np.sign(rows), axis=1) != 0).mean(1)
 
 
 class Voice:
@@ -44,14 +60,154 @@ class Voice:
         self.model = StyleTTS2(config_path=config, weights_path=weights, device='cpu')
         self.style = torch.load(style, map_location='cpu', weights_only=True)
         self.model.predictor.duration_proj.register_forward_hook(self.keep)
+        self.melody = self.model.predictor.F0Ntrain
+        self.model.predictor.F0Ntrain = self.tune
         # Symbols that never occurred in training still have their tiny initial vectors.
         size = self.model.plbert.embeddings.word_embeddings.weight.detach().norm(dim=1)
         self.known = {c for c, i in self.model.tokenizer.vocab_dict.items() if size[i] > 0.4}
 
     def keep(self, module, args, out):
+        units = {i: n for i, (n, _, _) in self.first().items() if n}
+        for a, b in self.breaths:
+            units.update({i: self.breath[0] for i in range(a, b)})
+        for i, n in units.items():
+            row = out[..., i + 1, :]  # symbol 0 is the padding
+            share = n * SPEED - self.torch.arange(row.shape[-1])
+            row.copy_(self.torch.logit(share.clamp(1e-4, 1 - 1e-4)))
         frames = (self.torch.sigmoid(out).sum(-1) / SPEED).squeeze().round().clamp(min=1)
         frames[-1] = frames[-1].clamp(max=6)
         self.frames = frames
+        return out
+
+    def speak(self):
+        self.torch.manual_seed(0)  # the same text always sounds the same
+        wave = self.model(self.model.tokenizer.encode(self.line), speed=SPEED, s_prev=self.style).cpu().numpy()
+        return wave, self.frames.cumsum(0).int() * FRAME  # ends[i]: where symbol i ends; symbol 0 is the padding
+
+    def voiced(self, wave, ends):
+        """The places [from, to) in the line where a word begins with х or ф but the voice sounds through it: «гід», «верзь»."""
+        level, hiss = measure(wave)
+        bad = []
+        for m in re.finditer(r'(?<!\S)ˈ?(fʲ?|xʲ)(?=ˈ?[' + VOWELS + '])', self.line):
+            a, b = ((int(ends[i]) - LEAD) // STEP for i in m.span(1))
+            heard = slice(max(0, a - (12 if m[1][0] == 'f' else 4)), b + 5)  # ф comes even earlier
+            if sum((hiss[heard] > 0.12) & (level[heard] > 0.004)) < 4:
+                bad.append(m.span(1))
+        return bad
+
+    def onset(self, wave, ends, after):
+        """The step where the vowel at character `after` of the line becomes loud."""
+        level, hiss = measure(wave)
+        voiced = (level > 0.018) & (hiss < 0.12)
+        i = (int(ends[after]) + int(ends[after + 1])) // 2 // STEP - LEAD // STEP
+        while i < len(voiced) - 1 and not voiced[i]:
+            i += 1
+        while i and voiced[i - 1]:
+            i -= 1
+        return i
+
+    def borrow(self):
+        """80 ms of a clear ф of this voice, for the places where the model leaves it out."""
+        import numpy as np
+        self.line, self.breaths = phonemes('Прогна+ли ферзя+.'), []
+        wave, ends = self.speak()
+        end = self.onset(wave, ends, self.line.index('f') + 1) - 1
+        sound = wave[(end - 8) * STEP:end * STEP].copy()
+        level, hiss = measure(sound)
+        if level.max() > 0.02 or (hiss > 0.12).sum() < 7:
+            sys.exit('There is no clear ф to borrow')
+        fade = np.linspace(0, 1, 2 * STEP)
+        sound[:len(fade)] *= fade
+        sound[-STEP:] *= np.linspace(1, 0.3, STEP)
+        return sound
+
+    def blow(self, wave, ends):
+        """After a pause the model leaves ф out or hardly sounds it. Adds the borrowed one in the silence before the vowel."""
+        wave = wave.copy()
+        for a, b in self.voiced(wave, ends):
+            if self.line[a] != 'f':
+                continue
+            end = self.onset(wave, ends, b) * STEP
+            start = end - len(self.breeze)
+            if start >= 0 and measure(wave[start:end])[0].max() < 0.01:
+                wave[start:end] += self.breeze
+        return wave
+
+    def skip_pause(self, wave, ends):
+        """Silences what the model makes of the pause before the first ф: all up to the last voiced sound before the vowel."""
+        import numpy as np
+        level, hiss = measure(wave)
+        vowel = next(i for i, c in enumerate(self.line) if c in VOWELS)
+        i = (int(ends[vowel]) + int(ends[vowel + 1])) // 2 // STEP - LEAD // STEP
+        voiced = (level > 0.012) & (hiss < 0.12)
+        while voiced[i]:
+            i -= 1
+        while not voiced[i] and i:
+            i -= 1
+        wave = wave.copy()
+        wave[:(i + 1) * STEP] = 0
+        return wave
+
+    def first(self):
+        """The sounds of the line that FIRST changes: {character: (units, pitch from, pitch to)}."""
+        return {m.start() + word.index(c): change for word, sounds in FIRST.items()
+                for m in re.finditer(rf'(?<!\S){word}(?![^\s.,:!?])', self.line) for c, change in sounds.items()}
+
+    def tune(self, *args):
+        pitch, loudness = self.melody(*args)
+        ends = [0, *self.frames.cumsum(0).int().tolist()]
+        each = pitch.shape[-1] // ends[-1]  # values per unit of duration
+        span = lambda a, b: [max(0, int((end - LEAD / FRAME) * each)) for end in (ends[a + 1], ends[b + 1])]
+        for first, after in self.breaths:  # no pitch, no voice
+            a, b = span(first, after)
+            pitch[..., 0 if first == 0 else max(0, a - self.breath[1] * each):b] = 0
+        for i, (_, low, high) in self.first().items():
+            a, b = span(i, i + 1)
+            pitch[..., a:b] = self.torch.linspace(low, high, b - a)
+        return pitch, loudness
+
+    def hush(self, wave, line, ends):
+        """Removes the short vowel the model likes to add when a word ends in a consonant before a pause: «хід-а»."""
+        import numpy as np
+        level, hiss = measure(wave)
+        voiced = (level > 0.018) & (hiss < 0.12)
+        bits = []  # voiced stretches [from, to), in steps; a hole of one step does not count
+        for i in np.flatnonzero(voiced):
+            if bits and i - bits[-1][1] <= 1:
+                bits[-1][1] = i + 1
+            else:
+                bits.append([i, i + 1])
+        bits = [b for b in bits if b[1] - b[0] > 1]
+        when = [(int(e) - LEAD) / STEP for e in ends]  # when[i]: where character i of the line begins
+        wave = wave.copy()
+        for stop in (m.start() for m in re.finditer(r'[.,:!?]', line)):
+            last = len(line[:stop].rstrip('ʲː\u0361')) - 1
+            if line[last] not in STOPS + HISSES:
+                continue
+            vowel = max(i for i in range(last) if line[i] in VOWELS)
+            middle = (when[vowel] + when[vowel + 1]) / 2
+            own = min(bits, key=lambda b: max(b[0] - middle, middle - b[1], 0))
+            following = next((i for i in range(stop, len(line)) if line[i] in VOWELS), None)
+            limit = when[following] if following else len(level)
+            extra = [b for b in bits if b[0] >= own[1] and b[1] <= limit]
+            if sum(b[1] - b[0] for b in extra) < 6:
+                continue  # an ordinary release of the consonant
+            start, end = extra[0][0], extra[-1][1]
+            silence = [i for i in range(end, min(end + 12, len(level))) if level[i] < 0.004]
+            if following is None:
+                end = len(level)
+            elif silence:
+                end = silence[0]
+            elif line[stop:].lstrip('.,:!? ˈ')[0] not in 'ptkfsʃx':
+                continue  # not a pause: the voiced sound belongs to the next word
+            # A stop needs its release to be heard; after ц, ч and the hissing sounds nothing may follow.
+            a = (start + (3 if line[last] in STOPS else 0)) * STEP
+            b = len(wave) if following is None else end * STEP
+            fade = np.linspace(1, 0, STEP)
+            wave[a:a + STEP] *= fade[:len(wave[a:a + STEP])]
+            wave[a + STEP:b] = 0
+            self.fixed.append(line[max(0, stop - 9):stop + 1])
+        return wave
 
     def say(self, item):
         """The sound of item['say'], cut out of the whole phrase when it has neighbours."""
@@ -64,9 +220,30 @@ class Voice:
         strange = set(line) - self.known
         if strange:
             sys.exit(f'The model does not know {strange} in: {line}')
-        wave = self.model(self.model.tokenizer.encode(line), speed=SPEED, s_prev=self.style).cpu().numpy()
-        ends = self.frames.cumsum(0).int() * FRAME  # ends[i]: where symbol i ends; symbol 0 is the padding
-        assert abs(len(wave) - int(ends[-1])) <= FRAME, (len(wave), int(ends[-1]))
+        self.line, self.fixed, self.breaths = line, [], []
+        wave, ends = self.speak()
+        bad = self.voiced(wave, ends)
+        if any(line[a] == 'f' for a, b in bad) and not hasattr(self, 'breeze'):
+            self.breeze = self.borrow()
+            self.line, self.breaths = line, []
+            self.speak()  # self.frames again
+        if bad:
+            self.fixed += [line[a:b + 3] for a, b in bad]
+            if line[0] == 'f':  # «верзь»: at the very beginning ф needs a pause before it
+                line = self.line = '. ' + line
+                pre = pre and '. ' + pre
+                bad = [(a + 2, b + 2) for a, b in bad if a]
+            self.breaths = bad
+            for self.breath in ((2, 0), (2, 4), (1, 4)):  # units for the х or ф, units without pitch before it
+                wave, ends = self.speak()
+                wave = self.blow(wave, ends)
+                if not self.voiced(wave, ends):
+                    break
+            else:
+                print(f'Listen to the х or ф at the start of a word in: {item["text"]}', flush=True)
+            if line[0] == '.':
+                wave = self.skip_pause(wave, ends)
+        wave = self.hush(wave, line, ends)
 
         def quietest(space):  # the sample to cut at; the silence comes early, within the last sound before the colon
             a, b = int(ends[space - 3]), int(ends[space])

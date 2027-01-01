@@ -2,9 +2,9 @@
 // The search is a generator that yields often, so `think` can run it in short slices on the main
 // thread (workers cannot be loaded from file://).
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rules.js'));
-  else root.ChessBot = factory(root.ChessRules);
-})(typeof self !== 'undefined' ? self : this, function (Rules) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rules.js'), require('./endgame.js'));
+  else root.ChessBot = factory(root.ChessRules, root.ChessEndgame);
+})(typeof self !== 'undefined' ? self : this, function (Rules, Endgame) {
   'use strict';
 
   const { P, B, Q, K, toUci } = Rules;
@@ -12,15 +12,15 @@
   const MATE = 100000;
 
   // depth: search depth; blunder: chance of a random move; noise: random centipawns added to each
-  // move's score; time: soft limit in ms.
+  // move's score; time: soft limit in ms; tables: plays the endings of endgame.js exactly.
   const LEVELS = {
     snail: { depth: 1, blunder: 0.5, noise: 160, time: 300 },
     fox: { depth: 1, blunder: 0.18, noise: 70, time: 400 },
     owl: { depth: 2, blunder: 0.05, noise: 25, time: 800 },
-    dragon: { depth: 4, blunder: 0, noise: 0, time: 1300 },
-    griffin: { depth: 5, blunder: 0, noise: 0, time: 2500 },
-    hint: { depth: 3, blunder: 0, noise: 0, time: 700 },
-    reply: { depth: 2, blunder: 0, noise: 0, time: 500 }, // same horizon as `hint`, seen after a move
+    dragon: { depth: 4, blunder: 0, noise: 0, time: 1300, tables: true },
+    griffin: { depth: 5, blunder: 0, noise: 0, time: 2500, tables: true },
+    hint: { depth: 3, blunder: 0, noise: 0, time: 700, tables: true },
+    reply: { depth: 2, blunder: 0, noise: 0, time: 500, tables: true }, // same horizon as `hint`, seen after a move
   };
 
   // Piece-square tables, white's view, rank 8 first.
@@ -146,6 +146,12 @@
     }
     out.best = toUci(moves[0]);
     if (rng() < level.blunder) return;
+    const known = level.tables ? Endgame.best(g) : null;
+    if (known && known.move) {
+      out.best = toUci(known.move);
+      out.score = known.score;
+      return;
+    }
     order(moves);
     for (let depth = 1; depth <= level.depth; depth++) {
       let best = -Infinity, bestMove = null;
@@ -160,7 +166,7 @@
         if (v > best) { best = v; bestMove = m; }
       }
       out.best = toUci(bestMove);
-      out.score = best;
+      out.score = known ? known.score : best; // the same scale as for the other side of this ending
       out.depth = depth;
       if (best > MATE - 100) return;
       moves = [bestMove].concat(moves.filter((m) => m !== bestMove));

@@ -6,7 +6,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Rules, Endgame) {
   'use strict';
 
-  const { Game, FLAG, P, N, B, R, Q, K, LETTERS, colorOf, sqIndex, sqName, toUci } = Rules;
+  const { Game, FLAG, P, N, B, R, Q, K, LETTERS, colorOf, sqIndex, sqName, toUci, validateFen } = Rules;
   const WORTH = [0, 1, 3, 3, 5, 9, 0];
   const worth = (p) => WORTH[p & 7];
   const taken = (m) => worth(m.captured) + (m.promo ? worth(m.promo) - 1 : 0);
@@ -343,6 +343,26 @@
   // Goals played over several moves against a stubborn defender.
   const LONG = ['mateIn', 'win', 'escort'];
 
+  // ---------- Playing a solved position on ----------
+
+  // Non-king pieces of one side, as types.
+  const army = (g, side) => Array.from(g.board).filter((p, s) => !(s & 0x88) && p && (p & 7) !== K && colorOf(p) === side).map((p) => p & 7);
+  // Enough to win with: a rook or a queen, or two smaller pieces, but not just knights. One pawn is not enough: nearly always
+  // a draw, and the tables that know better take too long to build right after a solved task.
+  const canWin = (list) => list.some((t) => t === R || t === Q) || (list.length > 1 && list.some((t) => t !== N));
+  const total = (list) => list.reduce((sum, t) => sum + WORTH[t], 0);
+
+  // Is there a game left in this position for the child playing `side` ('w' or 'b')? It is legal and not over, the child has
+  // something to win with, the opponent cannot take that at once, and is not ahead by a piece or more.
+  function playable(g, side) {
+    if (validateFen(g.fen()) || g.status().over) return false;
+    const me = side === 'b' ? 1 : 0, own = (x) => army(x, me);
+    if (!canWin(own(g))) return false;
+    const mine = g.turn === me;
+    if (!mine && !g.legal(true).every((m) => after(g, m, (x) => canWin(own(x))))) return false;
+    return total(own(g)) - total(army(g, me ^ 1)) + (mine ? 1 : -1) * gain(g) > -3;
+  }
+
   // ---------- Session ----------
 
   // The strongest answer against the player's threat: loses the least material.
@@ -382,6 +402,9 @@
       if (this.follow) return { type: 'bestCapture' };
       return this.long && this.task.goal.n ? { ...this.task.goal, n: this.left } : this.task.goal;
     }
+
+    // The solved position can be played to the end against a bot.
+    get playable() { return this.done && !this.task.quiz && playable(this.game, this.side); }
 
     autoLine() {
       const step = this.task.line[this.index++];
@@ -452,5 +475,5 @@
   // Mistakes and hints both count; one slip still earns three stars.
   const starsFor = (slips, tasks) => (slips <= 1 ? 3 : slips <= Math.ceil(tasks / 2) + 1 ? 2 : 1);
 
-  return { GOALS, QUIZZES, Session, judge, accepted, gain, mates, starsFor };
+  return { GOALS, QUIZZES, Session, judge, accepted, gain, mates, playable, starsFor };
 });
