@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spoken, pickVoice, Speaker } = require('../js/speech.js');
+const { spoken, pickVoice, Speaker, Reader } = require('../js/speech.js');
 const { LESSONS, BOTS } = require('../js/content.js');
 
 const voice = (lang, more) => ({ lang, name: lang, voiceURI: lang, localService: true, default: false, ...more });
@@ -250,4 +250,171 @@ test('a recording that stalls in the middle is given up, one that resumes is not
   player().onwaiting();
   t.mock.timers.tick(5000);
   assert.equal(speaker.speaking, false);
+});
+
+// ---------- Reading by itself ----------
+
+// A Reader over a fake player. `env.allowed`: the browser lets it play; `env.audible`: the sound is on, the page is seen.
+function reading(t, { voices, saved } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const env = { allowed: true, audible: true, played: [], store: new Map(saved ? [['chess-trail-read', saved]] : []) };
+  let player = null;
+  class Audio {
+    constructor() { player = player || this; }
+    play() {
+      if (!env.allowed) return Promise.reject(Object.assign(new Error('no tap yet'), { name: 'NotAllowedError' }));
+      env.played.push(/^data:/.test(this.src) ? 'silence' : this.src.slice('audio/'.length, -'.mp3'.length));
+      return Promise.resolve();
+    }
+    pause() {}
+  }
+  const { synth } = setup(voices || []);
+  const files = Object.fromEntries(['a', 'b', 'c'].map((x) => [x, `${x}.mp3`]));
+  const speaker = new Speaker(synth, class { constructor(text) { this.text = text; } }, null, { files, Audio });
+  const storage = { getItem: (k) => (env.store.has(k) ? env.store.get(k) : null), setItem: (k, v) => env.store.set(k, v) };
+  const reader = new Reader(speaker, { storage, audible: () => env.audible, onChange() {} });
+  return { env, reader, synth, wait: (ms = 300) => t.mock.timers.tick(ms), settle: () => new Promise(setImmediate), end: () => player.onended() };
+}
+
+test('a text is read by itself; one that is replaced at once is not', (t) => {
+  const { env, reader, wait } = reading(t);
+  reader.say('a');
+  assert.ok(reader.reading, 'the button is already "pause"');
+  reader.say('b');
+  wait();
+  reader.say('c', 'silent');
+  assert.equal(reader.reading, false);
+  wait();
+  assert.deepEqual(env.played, ['b']);
+});
+
+test('pause stops the text and all later ones and is remembered, play reads the current one', (t) => {
+  const { env, reader, wait } = reading(t);
+  reader.say('a');
+  wait();
+  reader.toggle();
+  assert.equal(reader.reading, false);
+  assert.equal(env.store.get('chess-trail-read'), 'off');
+  reader.say('b');
+  wait();
+  assert.deepEqual(env.played, ['a']);
+  reader.toggle();
+  assert.equal(env.store.get('chess-trail-read'), 'on');
+  reader.say('c');
+  wait();
+  assert.deepEqual(env.played, ['a', 'b', 'c']);
+});
+
+test('pause before the voice has begun works too', (t) => {
+  const { env, reader, wait } = reading(t);
+  reader.say('a');
+  reader.toggle();
+  wait();
+  assert.deepEqual([env.played, reader.auto], [[], false]);
+});
+
+test('a remembered pause keeps the game silent', (t) => {
+  const { env, reader, wait } = reading(t, { saved: 'off' });
+  reader.say('a');
+  wait();
+  reader.tap();
+  assert.deepEqual(env.played, ['silence']);
+});
+
+test('a text the browser refuses waits for the first tap', async (t) => {
+  const { env, reader, wait, settle } = reading(t, { voices: [voice('uk-UA')] });
+  env.allowed = false;
+  reader.say('a');
+  wait();
+  await settle();
+  assert.equal(reader.reading, false);
+  assert.ok(reader.can(), 'the button offers to read');
+  reader.tap(); // e.g. a key that the browser does not count
+  await settle();
+  env.allowed = true;
+  reader.tap();
+  assert.deepEqual(env.played, ['a']);
+  await settle();
+  reader.say('b');
+  reader.tap();
+  wait();
+  assert.deepEqual(env.played, ['a', 'b'], 'the player is free now, no silence is needed');
+});
+
+test('a tap before any text frees the player for texts from timers', async (t) => {
+  const { env, reader, wait, settle } = reading(t);
+  reader.tap();
+  await settle();
+  reader.tap();
+  reader.say('a');
+  wait();
+  assert.deepEqual(env.played, ['silence', 'a']);
+});
+
+test('a text for the system voice waits for a tap as well', (t) => {
+  const { reader, synth, wait } = reading(t, { voices: [voice('uk-UA')] });
+  reader.say('Перемагає Anna!');
+  wait();
+  assert.equal(synth.said.length, 0);
+  assert.equal(reader.reading, false);
+  reader.tap();
+  assert.equal(synth.said[0].text, 'Перемагає Anna!');
+  synth.said[0].onerror({ error: 'not-allowed' });
+  assert.equal(reader.reading, false);
+  assert.ok(reader.waiting);
+  reader.say('Перемагає Оля!');
+  reader.tap(); // the tap that brought the text
+  assert.equal(synth.said[1].text, 'Перемагає Оля!', 'inside the tap, not after the delay');
+  wait();
+  assert.equal(synth.said.length, 2);
+});
+
+test('a text that appears or is cut off without sound is read when the sound is back', (t) => {
+  const { env, reader, wait } = reading(t);
+  reader.say('a');
+  wait();
+  env.audible = false;
+  reader.refresh();
+  assert.equal(reader.reading, false);
+  reader.say('b');
+  wait();
+  reader.tap();
+  assert.deepEqual(env.played.filter((x) => x !== 'silence'), ['a']);
+  env.audible = true;
+  reader.refresh();
+  assert.deepEqual(env.played.filter((x) => x !== 'silence'), ['a', 'b']);
+  reader.quit();
+  reader.refresh();
+  wait();
+  assert.deepEqual(env.played.filter((x) => x !== 'silence'), ['a', 'b']);
+});
+
+test('the same text, its continuation and an "after" text do not cut off the reading', (t) => {
+  const { env, reader, wait, end } = reading(t);
+  reader.say('a');
+  wait();
+  reader.say('a');
+  reader.say(['a', 'b']);
+  wait();
+  assert.deepEqual(env.played, ['a']);
+  end();
+  wait();
+  assert.deepEqual(env.played, ['a', 'b']);
+  reader.say('c', 'after');
+  end();
+  wait();
+  assert.deepEqual(env.played, ['a', 'b', 'c']);
+  reader.say('a', 'after');
+  reader.toggle();
+  wait();
+  assert.deepEqual(env.played, ['a', 'b', 'c'], 'pause drops what was to follow');
+});
+
+test('leaving the screen stops everything', (t) => {
+  const { env, reader, wait } = reading(t);
+  reader.say('a');
+  reader.quit();
+  wait();
+  assert.deepEqual(env.played, []);
+  assert.equal(reader.can(), false);
 });

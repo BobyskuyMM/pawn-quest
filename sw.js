@@ -8,9 +8,7 @@
 
 // Repeats js/version.js. It stands here because browsers look for a new release by comparing this very file:
 // without a new number the players keep the old one. test/offline.test.js compares the two.
-const VERSION = '1.0.0';
-
-importScripts('js/voices.js?v=' + VERSION); // the list of recordings
+const VERSION = '1.0.1';
 
 const PREFIX = 'pawn-quest-'; // other sites of the same owner share the cache storage of github.io
 const PROGRAM = PREFIX + VERSION;
@@ -20,9 +18,9 @@ const PAGE = new URL('./', SCOPE).href;
 // The page and everything it loads, each with its SHA-256: the host may go on giving out files of the previous release for
 // some minutes, under any query string. `node tools/hashes.js` writes the hashes, one file a line.
 const FILES = {
-  'index.html': '5dea473d5aca9ea384587edab50b3f0af3c9a835412e6f8b239e7dca244c0590',
+  'index.html': 'fa973a95255e5510dc8f0fec9120df8b2869dc9b6555123098cdcd8dbd48b960',
   'css/style.css': '6a3586134f80c3f5bb7c70c8011775eb8b919d44b03fef200f7545e2d61e4fbd',
-  'js/version.js': 'bcc30a010aa41a2d740f3cf4475a079f99e3543e3bf18630deefe461b223c52a',
+  'js/version.js': '70d6ae1cf7d920d5a2b476acdaec77bd99d4cbe92ffe35bc3784d7aa512a4348',
   'js/rules.js': 'f8d4f014dcebdd7ba555416ef6b4fa2a63ea7a430256867bd502705ebb196229',
   'js/bot.js': '6a6194650125978130b92e8f64493ca59ef81f2e016263440c8b7cd5fdd9d68f',
   'js/endgame.js': '07e507569e1770c0aa531261b1eebbd586d0b61de783e265adc4644e1fb43a33',
@@ -33,13 +31,13 @@ const FILES = {
   'js/progress.js': 'e5db8578a18048c578bad3c91cd0cc7744d3a8c00c72f904e053ddb9109de93a',
   'js/transfer.js': 'df451eba2724a7e6d60bd847c432912ea693308f2c51136a6e588909d85f33c4',
   'js/gate.js': '611cd5d48e0ce2b3cec2754b2a2948fa132c0a7ae226d1c0f3e4de3883ecdfd2',
-  'js/art.js': '01196e6e95b42c5bdec1d34e5ba6f834175bd5ad85f4750aa62ff49226581bc4',
-  'js/sound.js': '93b9f39609666d67a1591c14de06c5ce7c30915cc4fd2a31c3adfa0bcb46fbf5',
-  'js/speech.js': 'fff23950ece059b7685aed0c9c47ce8c8f746dc141445cfd285d05b47824f945',
+  'js/art.js': 'b034dfbdf8ff7687aa565d33105c94a6013b1e938a6a0b173d373fe771d886ea',
+  'js/sound.js': '7a729a2231db83ff0992a7d5db2e1f2c2539313968797627007c67b520325021',
+  'js/speech.js': 'd650c664658211928ddc74726b9fda33f5f31e10854713c753c5fc83d6f423bf',
   'js/voices.js': 'f86444a41d491becdbaa951f5236d7d63432e2776db8c3ca132ed359c8f9ad49',
   'js/board.js': '7a47201e772e3baf8c2e7e34c552d26fc3a054daa514c5b3a55f2e6c05c4081e',
   'js/offline.js': 'c0c2a8352fd2fb6fcb792c2fb280f4ce871f79f0c57fb8b9b6b7b317babba98e',
-  'js/app.js': '0de66862d9a4f7a1b0ef4cb4b578ef21f4e99b2b229768288dd7d9b47f86d5d6',
+  'js/app.js': '7304d1c27ea9d7ac67e4a07f2770e6794e3fc9b5bdd25d84b25f55e30ca9355e',
   'manifest.webmanifest': '7cc2f1f9196b6a0211f3261ddffe2b94d6f4a2f454c0a75db7d8812252b178f3',
   'icons/icon-32.png': '3cac459aca06dddd6d44ef5457a8f54e2c698a0ccb674181f96959587442c8f7',
   'icons/apple-touch-icon.png': '21e3b34dc3fb36c055afef30141aedc123211d8196a52d1608834a6587489af1',
@@ -72,8 +70,11 @@ async function saveProgram() {
 
 // Adds the recordings that are missing and deletes those no text uses any more.
 async function saveAudio() {
+  const list = await find(PROGRAM, address('js/voices.js')); // the saved copy: its hash was checked
+  if (!list) return;
+  const files = (await list.text()).match(/[0-9a-f]+\.mp3(?=",?$)/gm) || [];
   const cache = await caches.open(AUDIO);
-  const missing = new Set(Object.values(self.ChessVoices).map((f) => new URL('audio/' + f, SCOPE).href));
+  const missing = new Set(files.map((f) => new URL('audio/' + f, SCOPE).href));
   for (const request of await cache.keys()) if (!missing.delete(request.url)) await cache.delete(request);
   const queue = [...missing];
   const worker = async () => {

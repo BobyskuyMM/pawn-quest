@@ -5,7 +5,7 @@
   const Context = root.AudioContext || root.webkitAudioContext;
   const MODES = ['music', 'effects', 'off'];
   let ctx = null, mode = 'music';
-  let band = null, hushed = false; // the volume of the music alone, and whether it is turned down for the reading voice
+  let band = null, hushed = false, rising = null; // the volume of the music alone, whether it is turned down for the reading voice, and the timer that brings it back
   try { mode = MODES.find((m) => m === root.localStorage.getItem(KEY)) || mode; } catch (e) { /* storage blocked */ }
 
   // Sound is an extra: when Web Audio fails, the game goes on in silence.
@@ -120,8 +120,14 @@
     else ctx.resume().then(() => { if (mode !== 'off') SOUNDS[name](); }).catch(() => {});
   }
 
-  // Silences the music while a text is read aloud; notes already scheduled fade too.
+  // Silences the music while a text is read aloud; notes already scheduled fade too. It comes back a second later, so
+  // that it does not flare up between two texts.
   function hush(on) {
+    clearTimeout(rising);
+    if (on) fade(true);
+    else if (hushed) rising = setTimeout(safe(() => fade(false)), 1000);
+  }
+  function fade(on) {
     if (hushed === on) return;
     hushed = on;
     if (!ctx) return;

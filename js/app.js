@@ -35,26 +35,30 @@
     b.title = SOUND_MODES[mode];
     b.setAttribute('aria-label', SOUND_MODES[mode]);
     b.innerHTML = ICONS[mode];
-    if (mode === 'off') speaker.stop();
-    readButton();
+    reader.refresh();
   });
 
-  // Reading aloud: the button is there only while the text can be read (a recording or a fitting voice of the system) and
-  // the sound is not off.
-  const speaker = new window.ChessSpeech.Speaker(window.speechSynthesis, window.SpeechSynthesisUtterance, readButton, { files: window.ChessVoices, Audio: window.Audio });
-  let said = ''; // the text on screen as `say` got it: a string or a list of parts
+  // Reading aloud, by itself unless paused: the button is there only while the text can be read (a recording or a fitting
+  // voice of the system) and the sound is not off.
+  const reader = new window.ChessSpeech.Reader(
+    new window.ChessSpeech.Speaker(window.speechSynthesis, window.SpeechSynthesisUtterance, null, { files: window.ChessVoices, Audio: window.Audio }),
+    { storage, audible: () => Sound.mode() !== 'off' && !document.hidden, onChange: readButton });
   function readButton() {
-    Sound.hush(speaker.speaking);
+    Sound.hush(reader.reading);
     const b = $('[data-read]');
     if (!b) return;
-    const label = speaker.speaking ? 'Зупинити читання' : 'Прочитати вголос';
-    b.hidden = Sound.mode() === 'off' || !(speaker.speaking || speaker.can(said));
+    const label = reader.reading ? 'Пауза: не читати вголос' : 'Читати вголос';
+    b.hidden = Sound.mode() === 'off' || !reader.can();
     b.title = label;
     b.setAttribute('aria-label', label);
-    b.innerHTML = ICONS[speaker.speaking ? 'stop' : 'read'];
+    b.innerHTML = ICONS[reader.reading ? 'pause' : 'read'];
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) speaker.stop(); });
-  window.addEventListener('pagehide', () => speaker.stop()); // some browsers read on after the page is gone
+  document.addEventListener('visibilitychange', () => reader.refresh());
+  window.addEventListener('pagehide', () => { reader.clear(); reader.speaker.stop(); }); // some browsers read on after the page is gone
+  // On window: after the handlers of the page, which may have changed the text. A key on the button itself becomes a
+  // click, and that one must not find the text already being read.
+  window.addEventListener('click', () => reader.tap());
+  window.addEventListener('keydown', (e) => { if (!e.target.closest || !e.target.closest('[data-read]')) reader.tap(); });
 
   // The sound of the last move played in `game`.
   function moveSound(game) {
@@ -71,17 +75,15 @@
           <div class="extra"></div>
           <div class="actions"></div>
         </section></div></main>`;
-    said = '';
-    $('[data-read]').onclick = () => (speaker.speaking ? speaker.stop() : speaker.speak(said));
+    $('[data-read]').onclick = () => reader.toggle();
     readButton();
   }
 
-  function say(text, mood) {
-    speaker.stop();
-    said = text;
+  // `how`: see Reader.say
+  function say(text, mood, how) {
     $('.say').textContent = [].concat(text).join(' ');
     $('.talk').className = 'talk ' + (mood || '');
-    readButton();
+    reader.say(text, how);
   }
 
   function actions(list, handlers) {
@@ -837,7 +839,7 @@
       if (game.status().reason === 'mate') { pass(); return; }
       board.unlock(null);
       controls();
-      say(SAY.judging);
+      say(SAY.judging, '', 'silent');
       stop = window.ChessBot.judge(was, uci, (found) => {
         stop = null;
         const r = window.ChessCoach.review(was, uci, found);
@@ -867,18 +869,19 @@
       if (game.side === side) {
         board.unlock(side);
         if (st.check) say(SAY.checkYou, 'oops');
-        else if (game.played.length) say(SAY.yourMove);
+        else if (game.played.length) say(SAY.yourMove, '', reader.text === SAY.checkMe ? 'after' : '');
         return;
       }
       board.unlock(null);
-      say(st.check ? SAY.checkMe : SAY.thinking);
+      if (st.check) say(SAY.checkMe);
+      else say(SAY.thinking, '', 'silent');
       stop = window.ChessBot.think(game, bot.level, (uci) => { stop = null; accept(uci); }, 650);
     }
 
     function hint() {
       if (game.side !== side || busy) return;
       busy = true;
-      say(SAY.thinkingHint);
+      say(SAY.thinkingHint, '', 'silent');
       stop = window.ChessBot.think(game, 'hint', (uci) => {
         stop = null;
         busy = false;
@@ -935,7 +938,7 @@
   // ---------- Router ----------
 
   function route() {
-    speaker.stop();
+    reader.quit();
     cleanup.splice(0).forEach((f) => f());
     const [, kind, id] = location.hash.split('/');
     const node = [...NODES, ...BASIC_NODES].find((n) => n.kind === kind && n.id === id);

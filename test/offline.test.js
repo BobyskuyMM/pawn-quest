@@ -43,8 +43,7 @@ function device(host = disk) {
     const on = {};
     const self = { registration: { scope: SCOPE }, clients: { claim: async () => {} }, skipWaiting: () => { d.skipped++; }, addEventListener: (type, fn) => { on[type] = fn; } };
     const context = vm.createContext({ self, caches, URL, Request, Response, console, crypto: globalThis.crypto,
-      fetch: async (r) => { d.asked.push(r.url || r); return d.host(r.url || r); },
-      importScripts: (url) => { assert.match(url, /^js\/voices\.js\?v=\d/); self.ChessVoices = VOICES; } });
+      fetch: async (r) => { d.asked.push(r.url || r); return d.host(r.url || r); } });
     vm.runInContext(source, context);
     const event = async (type, data) => { let work; on[type]({ data, waitUntil: (p) => { work = p; } }); await work; };
     return {
@@ -128,6 +127,18 @@ test('a recording is given in parts, as Safari asks for it', async () => {
   const cases = [['bytes=0-1', 0, 1], ['bytes=0-', 0, size - 1], ['bytes=100-199', 100, 199], ['bytes=100-999999999', 100, size - 1], ['bytes=-50', size - 50, size - 1]];
   for (const [range, a, b] of cases) assert.deepEqual(await part(range), [206, `bytes ${a}-${b}/${size}`, whole.subarray(a, b + 1)], range);
   assert.deepEqual((await part(`bytes=${size}-`)).slice(0, 2), [416, `bytes */${size}`]);
+});
+
+test('the list of recordings is the saved one; without it nothing is added or deleted', async () => {
+  const d = device(), w = await installed(d);
+  d.host = (url) => (url.includes('voices.js') ? new Response('"Інше": "0123456789ab.mp3",') : disk(url)); // another release on the host
+  await w.event('message', 'audio');
+  assert.equal(d.stores.get('pawn-quest-audio').size, recordings.length);
+  d.stores.get(`pawn-quest-${VERSION}`).delete(`${SCOPE}js/voices.js?v=${VERSION}`);
+  d.asked = [];
+  await w.event('message', 'audio');
+  assert.equal(d.stores.get('pawn-quest-audio').size, recordings.length);
+  assert.deepEqual(d.asked, []);
 });
 
 test('an interrupted download of recordings goes on where it stopped', async () => {
