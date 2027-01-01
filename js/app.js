@@ -113,7 +113,24 @@
     b.title = SOUND_MODES[mode];
     b.setAttribute('aria-label', SOUND_MODES[mode]);
     b.innerHTML = ICONS[mode];
+    if (mode === 'off') speaker.stop();
+    readButton();
   });
+
+  // Reading aloud: the button is there only while the system has a fitting voice and the sound is not off.
+  const speaker = new window.ChessSpeech.Speaker(window.speechSynthesis, window.SpeechSynthesisUtterance, readButton);
+  function readButton() {
+    Sound.hush(speaker.speaking);
+    const b = $('[data-read]');
+    if (!b) return;
+    const label = speaker.speaking ? 'Зупинити читання' : 'Прочитати вголос';
+    b.hidden = Sound.mode() === 'off' || !(speaker.speaking || speaker.voice());
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.innerHTML = ICONS[speaker.speaking ? 'stop' : 'read'];
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) speaker.stop(); });
+  window.addEventListener('pagehide', () => speaker.stop()); // some browsers read on after the page is gone
 
   // The sound of the last move played in `game`.
   function moveSound(game) {
@@ -126,13 +143,16 @@
       <header class="bar"><a class="round" href="${back}" aria-label="${back === '#/' ? 'До карти' : 'До списку фігур'}">${ICONS.back}</a><h1>${title}</h1><div class="dots"></div>${soundButton()}</header>
       <div class="table"><div class="board-host"></div>
         <section class="panel">
-          <div class="talk"><div class="who">${portrait}</div><p class="say" role="status"></p></div>
+          <div class="talk"><div class="who">${portrait}</div><p class="say" role="status"></p><button type="button" class="round read" data-read hidden></button></div>
           <div class="extra"></div>
           <div class="actions"></div>
         </section></div></main>`;
+    $('[data-read]').onclick = () => (speaker.speaking ? speaker.stop() : speaker.speak($('.say').textContent));
+    readButton();
   }
 
   function say(text, mood) {
+    speaker.stop();
     const el = $('.say');
     el.textContent = text;
     $('.talk').className = 'talk ' + (mood || '');
@@ -910,6 +930,7 @@
   // ---------- Router ----------
 
   function route() {
+    speaker.stop();
     cleanup.splice(0).forEach((f) => f());
     const [, kind, id] = location.hash.split('/');
     const node = [...NODES, ...BASIC_NODES].find((n) => n.kind === kind && n.id === id);

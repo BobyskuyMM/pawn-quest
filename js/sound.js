@@ -5,20 +5,21 @@
   const Context = root.AudioContext || root.webkitAudioContext;
   const MODES = ['music', 'effects', 'off'];
   let ctx = null, mode = 'music';
+  let band = null, hushed = false; // the volume of the music alone, and whether it is turned down for the reading voice
   try { mode = MODES.find((m) => m === root.localStorage.getItem(KEY)) || mode; } catch (e) { /* storage blocked */ }
 
   // Sound is an extra: when Web Audio fails, the game goes on in silence.
   const safe = (fn) => (...args) => { try { fn(...args); } catch (e) { /* no sound this time */ } };
 
-  // One note: frequency in Hz, start and length in seconds.
-  function note(freq, start, length, volume, type) {
+  // One note: frequency in Hz, start and length in seconds. `out` is where it goes, the speakers by default.
+  function note(freq, start, length, volume, type, out) {
     const t = ctx.currentTime + start, osc = ctx.createOscillator(), gain = ctx.createGain();
     osc.type = type || 'sine';
     osc.frequency.value = freq;
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(volume, t + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(out || ctx.destination);
     osc.start(t);
     osc.stop(t + length + 0.02);
   }
@@ -75,9 +76,9 @@
     if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + 0.1;
     while (nextAt < ctx.currentTime + 1.2) {
       const at = nextAt - ctx.currentTime, chord = CHORDS[Math.floor(step / 16)];
-      if (TUNE[step]) note(TUNE[step], at, 0.9, 0.022, 'triangle');
-      if (step % 8 === 0) note(chord[0], at, 2.6, 0.04);
-      if (step % 8 === 4) note(chord[1], at, 1.8, 0.025);
+      if (TUNE[step]) note(TUNE[step], at, 0.9, 0.022, 'triangle', band);
+      if (step % 8 === 0) note(chord[0], at, 2.6, 0.04, 'sine', band);
+      if (step % 8 === 4) note(chord[1], at, 1.8, 0.025, 'sine', band);
       step = (step + 1) % TUNE.length;
       nextAt += STEP;
     }
@@ -98,7 +99,12 @@
   function update() {
     if (!touched || !Context) return;
     const active = mode !== 'off' && !document.hidden;
-    if (active && !ctx) ctx = new Context();
+    if (active && !ctx) {
+      ctx = new Context();
+      band = ctx.createGain();
+      band.gain.value = hushed ? 0 : 1;
+      band.connect(ctx.destination);
+    }
     if (!ctx) return;
     if (active && ctx.state !== 'running') ctx.resume().catch(() => {});
     if (!active && ctx.state === 'running') ctx.suspend().catch(() => {});
@@ -114,6 +120,15 @@
     else ctx.resume().then(() => { if (mode !== 'off') SOUNDS[name](); }).catch(() => {});
   }
 
+  // Silences the music while a text is read aloud; notes already scheduled fade too.
+  function hush(on) {
+    if (hushed === on) return;
+    hushed = on;
+    if (!ctx) return;
+    band.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, on ? 0.05 : 0.4);
+    update(); // the voice may have interrupted the audio (iOS)
+  }
+
   // music -> effects -> off -> music
   function next() {
     mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
@@ -123,5 +138,5 @@
     return mode;
   }
 
-  root.ChessSound = { play: safe(play), next, mode: () => mode };
+  root.ChessSound = { play: safe(play), hush: safe(hush), next, mode: () => mode };
 })(window);

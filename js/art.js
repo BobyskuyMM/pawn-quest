@@ -39,6 +39,8 @@
     music: icon('<path d="M9 17.500V5.500l10-2v12M9 9l10-2"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/>'),
     effects: icon('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>'),
     off: icon('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>'),
+    read: icon('<path d="M4 5h16v11h-8l-4 4v-4H4z"/><path d="M10.500 8v5l4-2.500z"/>'),
+    stop: icon('<rect x="6.500" y="6.500" width="11" height="11" rx="1.500"/>'),
     first: icon('<path d="M18 5l-7 7 7 7M7 5v14"/>'),
     last: icon('<path d="M6 5l7 7-7 7M17 5v14"/>'),
     lock: icon('<path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>'),
