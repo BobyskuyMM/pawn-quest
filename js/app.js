@@ -276,9 +276,22 @@
         <p>Гра для дітей 7–9 років, які вже знають, як ходять фігури. Уроків: ${Object.keys(LESSONS).length}, суперників-ботів: ${Object.keys(BOTS).length}. Є й вільна гра з підказками тренера.</p>
         ${REGIONS.map((r) => `<h3>${r.title}</h3><p>${r.about}</p><ul>${r.lessons.map((id) =>
           `<li>${LESSONS[id].title}<small>${LESSONS[id].short}</small></li>`).join('')}</ul>`).join('')}</section>
+      <section class="transfer"><h2>Зберегти або перенести прогрес</h2>
+        <p>Копія містить зірки, ім’я та незавершені партії. Вона стане в пригоді після очищення браузера або на іншому пристрої.</p>
+        <h3>Зберегти</h3>
+        <p>Збережіть файл або скопіюйте код і надішліть його собі. У копії є ім’я дитини, якщо його введено.</p>
+        <textarea class="code" rows="3" readonly aria-label="Код прогресу"></textarea>
+        <div class="row-btns">${button('file', 'Зберегти файл')}${button('copy', 'Скопіювати код')}</div>
+        <p class="note saved" role="status"></p>
+        <h3>Відновити</h3>
+        <p>Оберіть збережений файл або вставте код.</p>
+        <textarea class="paste" rows="3" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Код для відновлення" placeholder="PAWNQUEST1…"></textarea>
+        <div class="row-btns">${button('open', 'Обрати файл')}${button('paste', 'Відновити з коду')}</div>
+        <input type="file" accept=".txt,text/plain" hidden>
+        <p class="note restored" role="status"></p></section>
       <section><h2>Приватність</h2>
         <p>Гра нікуди не надсилає даних. У ній немає реєстрації, реклами й лічильників відвідувань.</p>
-        <p>Зірки, збережені партії, ім’я (якщо його ввести) та налаштування звуку зберігаються лише в цьому браузері (localStorage). Якщо очистити дані браузера, прогрес зникне.</p>
+        <p>Зірки, збережені партії, ім’я (якщо його ввести) та налаштування звуку зберігаються лише в цьому браузері (localStorage). Якщо очистити дані браузера, прогрес зникне. Браузер може стерти його і сам, коли в гру довго не заходять (так робить Safari на iPad та iPhone), тож час від часу зберігайте копію.</p>
         <p>Онлайн-версію розміщено на GitHub Pages. Як і будь-який хостинг, GitHub бачить IP-адресу, з якої відкривають сторінку.</p></section>
       <section><h2>Зв’язок</h2>
         <p>Є помилка чи ідея? Напишіть на ${outside(GITHUB + '/issues', 'сторінці звернень на GitHub')}. Вона публічна, тож не вказуйте там особистих даних дитини.</p></section>
@@ -286,9 +299,98 @@
         <p>Copyright (c) 2026 BobyskuyMM. Гра безкоштовна, код відкритий за ${outside(GITHUB + '/blob/main/LICENSE', 'ліцензією MIT')}.</p>
         <p>Версія гри: ${window.ChessVersion}</p></section>
       <section><h2>Почати все спочатку</h2>
-        <p>Зірки, збережені партії та ім’я зникнуть. Повернути їх не вийде.</p>
+        <p>Зірки, збережені партії та ім’я зникнуть. Повернути їх можна буде лише зі збереженого файлу або коду.</p>
         <button type="button" class="btn danger" data-do="reset">Стерти прогрес</button></section></main>`;
     $('[data-do=reset]').onclick = askReset;
+    transferControls();
+  }
+
+  const TRANSFER_ERRORS = {
+    empty: 'Коду немає. Вставте його в поле або оберіть файл.',
+    unknown: 'Це не схоже на збережений прогрес цієї гри.',
+    damaged: 'Код або файл неповний чи пошкоджений. Збережіть або скопіюйте його ще раз.',
+    newer: 'Цей прогрес збережено в новішій версії гри. Оновіть гру тут і спробуйте ще раз.',
+    unreadable: 'Не вдалося прочитати файл. Спробуйте ще раз або вставте код.',
+  };
+
+  // Asks the browser not to evict the saved progress. Only after an adult's tap: Firefox shows a question.
+  function keepStorage() {
+    try { navigator.storage.persist().catch(() => {}); } catch (e) { /* old browser or file:// */ }
+  }
+
+  // Contains the player's name: show it as text, never as HTML.
+  const describe = (p) => `Зірок: ${p.total()}. ${p.data.name ? `Ім’я: ${p.data.name}. ` : ''}Незавершених партій: ${[p.data.game, p.data.free].filter((g) => g && g.moves.length).length}.`;
+
+  function transferControls() {
+    const { encode, decode, MAX } = window.ChessTransfer;
+    const code = $('.code'), paste = $('.paste'), file = $('.transfer input');
+    const note = (sel, text, mood) => { const el = $(sel); el.textContent = text; el.className = `note ${sel.slice(1)} ${mood || ''}`; };
+    const showCode = () => { code.value = encode(progress.data); };
+    showCode();
+
+    $('[data-do=file]').onclick = () => {
+      keepStorage();
+      const d = new Date(), two = (n) => String(n).padStart(2, '0');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([code.value + '\n'], { type: 'text/plain' }));
+      a.download = `pawn-quest-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.txt`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000); // Safari asks first and reads the file after that
+      // The page is not told whether the file was really saved.
+      note('.saved', `Файл ${a.download} шукайте в завантаженнях. Якщо його там немає, скопіюйте код.`);
+    };
+
+    $('[data-do=copy]').onclick = () => {
+      keepStorage();
+      const done = () => note('.saved', 'Код скопійовано. Вставте його в нотатки або надішліть собі.', 'yay');
+      const failed = () => note('.saved', 'Скопіювати не вдалося. Виділіть увесь код у полі й скопіюйте його вручну.', 'oops');
+      code.focus();
+      code.setSelectionRange(0, code.value.length);
+      // The old way first: it also works without https, where navigator.clipboard is missing.
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { /* try the new way */ }
+      if (ok) done();
+      else if (navigator.clipboard) navigator.clipboard.writeText(code.value).then(done, failed);
+      else failed();
+    };
+
+    function restore(text) {
+      const { data, error } = decode(text);
+      if (error) { note('.restored', `${TRANSFER_ERRORS[error]} Поточний прогрес не змінено.`, 'oops'); return; }
+      const apply = () => {
+        const kept = progress.replace(data);
+        keepStorage();
+        showCode();
+        paste.value = '';
+        note('.saved', '');
+        note('.restored', `Прогрес відновлено. ${describe(progress)}${kept ? '' : ' Але браузер не дозволяє його зберегти: прогрес зникне, коли ви закриєте сторінку.'}`, kept ? 'yay' : 'oops');
+      };
+      if (progress.isEmpty()) { apply(); return; }
+      const incoming = new window.ChessProgress.Progress(NODES, null);
+      incoming.data = data;
+      const { box } = dialog(`<h2>Замінити прогрес?</h2><p><b>Зараз тут</b><br><span class="now"></span></p><p><b>Буде після заміни</b><br><span class="then"></span></p>
+        <p>Теперішній прогрес зникне.</p>
+        <div class="row-btns"><button type="button" class="btn" data-pick="">Ні, залишити</button><button type="button" class="btn danger" data-pick="yes">Замінити</button></div>`,
+      (v) => { if (v === 'yes') apply(); else note('.restored', 'Поточний прогрес не змінено.'); });
+      box.querySelector('.now').textContent = describe(progress);
+      box.querySelector('.then').textContent = describe(incoming);
+    }
+
+    $('[data-do=paste]').onclick = () => restore(paste.value);
+    $('[data-do=open]').onclick = () => file.click();
+    file.onchange = () => {
+      const chosen = file.files[0];
+      if (!chosen) return;
+      const reader = new FileReader();
+      reader.onload = () => restore(reader.result);
+      reader.onerror = () => note('.restored', `${TRANSFER_ERRORS.unreadable} Поточний прогрес не змінено.`, 'oops');
+      cleanup.push(() => reader.abort());
+      if (chosen.size > MAX) restore('?'); // too big to be ours: not even read
+      else reader.readAsText(chosen);
+      file.value = ''; // the same file can be chosen again
+    };
   }
 
   // Erases progress only after a right answer to a question for adults; a wrong one brings a new question.

@@ -34,8 +34,9 @@
       } catch (e) { /* no storage or damaged data: start fresh */ }
     }
 
+    // False when the browser did not store it and progress is only in memory.
     save() {
-      try { this.storage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* keep in memory */ }
+      try { this.storage.setItem(KEY, JSON.stringify(this.data)); return true; } catch (e) { return false; }
     }
 
     stars(id) { return this.data.stars[id] || 0; }
@@ -64,7 +65,16 @@
     setName(text) { this.data.name = cleanName(text); this.save(); }
 
     reset() { this.data = empty(); this.save(); }
+
+    // data: what ChessTransfer.decode returned. Returns the result of save().
+    replace(data) { this.data = data; return this.save(); }
+
+    // Nothing here would be missed if it were replaced.
+    isEmpty() {
+      const { game, free, name } = this.data;
+      return !this.total() && !name && ![game, free].some((g) => g && g.moves.length);
+    }
   }
 
-  return { Progress, KEY };
+  return { Progress, KEY, cleanName };
 });
