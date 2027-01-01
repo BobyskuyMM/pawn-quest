@@ -1,4 +1,4 @@
-// Short sounds and quiet music made with Web Audio, so there are no audio files to load. The mode is remembered.
+// Short sounds and quiet music made with Web Audio, so they need no audio files. The mode is remembered.
 (function (root) {
   'use strict';
   const KEY = 'chess-trail-sound';

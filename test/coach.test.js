@@ -1,11 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { Game } = require('../js/rules.js');
 const { judgeSync, thinkSync } = require('../js/bot.js');
 const { review, explain } = require('../js/coach.js');
+const { REVIEW, EXPLAIN } = require('../js/phrases.js');
 
 const seeded = (s) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const look = (fen, uci) => { const g = new Game(fen); return review(g, uci, judgeSync(g, uci, seeded(5))); };
@@ -48,18 +47,16 @@ test('the coach is silent about the best move and does not touch the game', () =
 });
 
 test('every coach code has a text, and what the coach claims is on the board', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
-  const has = (table, code) => src.split(`const ${table} = {`)[1].split('\n  };')[0].includes(`\n    ${code}: (`);
   const rng = seeded(4), codes = new Set();
   for (let k = 0; k < 12; k++) {
     const g = new Game();
     for (let i = 0; i < 40 && !g.status().over; i++) {
       const uci = thinkSync(g, 'snail', rng).best, r = review(g, uci, judgeSync(g, uci, rng));
       const e = explain(g, uci);
-      assert.ok(has('EXPLAIN', e.code), e.code);
+      assert.ok(EXPLAIN[e.code](e), e.code);
       if (r) {
         codes.add(r.code);
-        assert.ok(has('REVIEW', r.code), r.code);
+        assert.ok(REVIEW[r.code](r), r.code);
         const after = g.clone();
         after.play(uci);
         if (r.reply) assert.ok(after.find(r.reply), 'the shown reply is legal');

@@ -142,3 +142,112 @@ test('a voice that fails twice without starting is not offered again', () => {
   fail('synthesis-failed');
   assert.equal(speaker.voice(), null);
 });
+
+// A fake of Audio: `log` lists what was played.
+function recorded(files, voices, broken) {
+  const log = [], all = [];
+  class Audio {
+    constructor() { all.push(this); }
+    play() { log.push(this.src); return broken ? Promise.reject(new Error('NotSupportedError')) : Promise.resolve(); }
+    pause() { log.push('pause'); }
+  }
+  const { synth } = setup(voices || []);
+  let changes = 0;
+  const speaker = new Speaker(synth, class { constructor(text) { this.text = text; } }, () => { changes++; }, { files, Audio });
+  return { speaker, synth, log, player: () => all[0], changes: () => changes };
+}
+
+test('a recorded text is played without any system voice, part after part', () => {
+  const { speaker, log, player, changes } = recorded({ 'Так!': 'a.mp3', 'Це мат.': 'b.mp3' });
+  assert.ok(speaker.can('Так!'));
+  assert.ok(speaker.can(['Так!', 'Це мат.']));
+  assert.equal(speaker.can(['Так!', 'Перемагає Anna!']), false);
+  assert.equal(speaker.can('toString'), false);
+  assert.equal(speaker.can(''), false);
+  speaker.speak(['Так!', 'Це мат.']);
+  assert.deepEqual(log, ['audio/a.mp3']);
+  player().onended();
+  assert.deepEqual(log, ['audio/a.mp3', 'audio/b.mp3']);
+  assert.ok(speaker.speaking);
+  const before = changes();
+  player().onended();
+  assert.equal(speaker.speaking, false);
+  assert.equal(changes(), before + 1);
+});
+
+test('a text with an unrecorded part goes to the system voice as a whole', () => {
+  const { speaker, synth, log } = recorded({ 'Пройдено!': 'a.mp3' }, [voice('uk-UA')]);
+  speaker.speak(['Перемагає Anna!', 'Пройдено!']);
+  assert.equal(synth.said[0].text, 'Перемагає Anna! Пройдено!');
+  assert.deepEqual(log, []);
+});
+
+test('stopping a recording silences it, and its late events do not touch the next text', () => {
+  const { speaker, synth, log, player } = recorded({ а: 'a.mp3', б: 'b.mp3', в: 'c.mp3' });
+  speaker.speak(['а', 'б']);
+  const { onended } = player();
+  speaker.stop();
+  assert.equal(speaker.speaking, false);
+  assert.equal(log[log.length - 1], 'pause');
+  assert.equal(synth.cancelled, 0);
+  speaker.speak('в');
+  onended();
+  assert.equal(log[log.length - 1], 'audio/c.mp3');
+  assert.ok(speaker.speaking);
+});
+
+test('a recording that does not load is replaced by the system voice, or the reading ends', async () => {
+  const withVoice = recorded({ 'Хід e4': 'a.mp3' }, [voice('uk-UA')], true);
+  withVoice.speaker.speak('Хід e4');
+  await new Promise(setImmediate);
+  assert.equal(withVoice.synth.said[0].text, 'Хід е чотири');
+  assert.ok(withVoice.speaker.speaking);
+  const silent = recorded({ 'Хід e4': 'a.mp3' }, [], true);
+  silent.speaker.speak('Хід e4');
+  await new Promise(setImmediate);
+  assert.equal(silent.speaker.speaking, false);
+});
+
+test('a recording that never starts is given up after a few seconds', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { speaker, player } = recorded({ а: 'a.mp3' });
+  speaker.speak('а');
+  player().onplaying();
+  t.mock.timers.tick(60000);
+  assert.ok(speaker.speaking, 'started: played to the end');
+  speaker.speak('а');
+  t.mock.timers.tick(5000);
+  assert.equal(speaker.speaking, false);
+});
+
+test('a recording paused from outside ends the reading, the pause before `ended` does not', () => {
+  const { speaker, log, player, changes } = recorded({ а: 'a.mp3', б: 'b.mp3' });
+  speaker.speak(['а', 'б']);
+  player().ended = true;
+  player().onpause();
+  assert.ok(speaker.speaking, 'the end of a part');
+  player().onended();
+  assert.equal(log[log.length - 1], 'audio/b.mp3');
+  player().ended = false;
+  const before = changes();
+  player().onpause();
+  assert.equal(speaker.speaking, false);
+  assert.equal(changes(), before + 1);
+  player().onpause(); // late event of the stopped text
+  assert.equal(changes(), before + 1);
+});
+
+test('a recording that stalls in the middle is given up, one that resumes is not', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { speaker, player } = recorded({ а: 'a.mp3' });
+  speaker.speak('а');
+  player().onplaying();
+  player().onwaiting();
+  t.mock.timers.tick(3000);
+  player().onplaying();
+  t.mock.timers.tick(60000);
+  assert.ok(speaker.speaking, 'resumed: played to the end');
+  player().onwaiting();
+  t.mock.timers.tick(5000);
+  assert.equal(speaker.speaking, false);
+});

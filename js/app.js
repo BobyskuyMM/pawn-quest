@@ -4,6 +4,7 @@
   const { Game } = window.ChessRules;
   const { Session, starsFor } = window.ChessTasks;
   const { LESSONS, BOTS, REGIONS, NODES, BASICS, BASIC_NODES, demoSteps } = window.ChessContent;
+  const { FEEDBACK, REVIEW, EXPLAIN, PRAISE, SAY, LIVE } = window.ChessPhrases;
   const { piece, NAMES, PORTRAITS, ICONS, star, stars } = window.ChessArt;
   const Board = window.ChessBoard;
   const Sound = window.ChessSound;
@@ -20,82 +21,6 @@
   const later = (fn, ms) => { const t = setTimeout(fn, ms); cleanup.push(() => clearTimeout(t)); };
   const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
-
-  const FEEDBACK = {
-    notCapture: 'Тут треба щось забрати. Пошукай фігуру суперника.',
-    recaptured: 'Ой, тебе заберуть у відповідь! Перевір, хто захищає це поле.',
-    smallCatch: 'Непогано, але є здобич, цінніша за цю.',
-    mustProtect: 'Ця фігура має залишитися на місці. Захисти її іншою.',
-    stillHanging: 'Суперник усе ще може щось забрати. Спробуй інакше.',
-    badDefence: 'Так захист ламається: ферзь суперника увірветься. Пошукай надійніший хід.',
-    notProtected: 'Цю фігуру ніхто не захищає. Хто може стати на варту?',
-    leavesHanging: 'Тепер щось лишилося без захисту. Поглянь, що може забрати суперник.',
-    blocksPawn: 'Так слон закриє дорогу своєму пішаку. Знайди вільніше місце.',
-    blocksBishop: 'Так кінь закриє дорогу своєму слону. Знайди вільніше місце.',
-    mateThreat: 'Обережно! Після цього ходу тобі поставлять мат.',
-    noCheck: 'Цей хід не дає шаху. Хто може напасти на короля?',
-    losesPiece: 'Так фігуру заберуть. Знайди безпечніший хід.',
-    otherEscape: 'Так теж можна врятуватися, але зараз потрібен інший спосіб.',
-    stalemate: 'Це пат, нічия! Королю треба ще й дати шах.',
-    onlyCheck: 'Це шах, але король ще може врятуватися.',
-    notMate: 'Ще не мат. Шукай хід, який дає шах.',
-    otherCastle: 'Це рокіровка, але в інший бік.',
-    notCastle: 'Потрібна рокіровка: торкни короля і постав його через одну клітинку.',
-    notPromotion: 'Веди пішака на останню горизонталь.',
-    otherPromotion: 'Можна й так, але тут потрібна інша фігура.',
-    notEnPassant: 'Згадай: пішак б’є навскоси на поле, яке інший пішак щойно перескочив.',
-    notFork: 'Ця фігура має напасти на дві цілі відразу.',
-    forkFails: 'Напад є, але суперник викрутиться. Пошукай ще.',
-    notPin: 'Стань на одну лінію з фігурою, за якою ховається хтось важливіший.',
-    notAttackPinned: 'Напади пішаком на зв’язану фігуру.',
-    notDevelop: 'Виведи коня або слона, який ще стоїть удома.',
-    knightOnEdge: 'На краю дошки кінь слабкий. Веди його ближче до центру.',
-    noAttack: 'Гарний розвиток, але ферзя краще прогнати. Хто може на нього напасти?',
-    otherMove: 'Так ходити можна, але тут потрібен інший хід.',
-    otherLineMove: 'Хід можливий, але в цьому дебюті граємо інакше.',
-    wrongAnswer: 'Не зовсім. Поглянь на дошку ще раз.',
-    notSkewer: 'Стань на лінію, де за цінною фігурою стоїть ще одна.',
-    notDiscovered: 'Відійди фігурою, яка закриває дорогу іншій твоїй фігурі.',
-    oneCheck: 'Це звичайний шах. Потрібно, щоб на короля напали дві фігури.',
-    comboFails: 'Так здобичі буде менше. Кого треба прибрати або заманити спершу?',
-    noForcedMate: 'Після цього ходу суперник утече від мату. Шукай далі.',
-    losesWin: 'Так перемога вислизне. Пошукай точніший хід.',
-    tooLong: 'Ходів забагато. Почнімо цю позицію спочатку!',
-    pawnRuns: 'Пішак утече. Порахуй квадрат і стань у нього.',
-    exposes: 'Так не можна: твій король буде під шахом!',
-    cannot: 'Туди ця фігура не ходить. Дивись на крапки.',
-  };
-  const WHOM = { p: 'пішака', n: 'коня', b: 'слона', r: 'туру', q: 'ферзя' };
-  // Coach texts: what is wrong with a move (review) and why a hint is good (explain).
-  const REVIEW = {
-    allowsMate: () => 'Стій! Після цього ходу суперник поставить мат. Дивись на стрілку.',
-    missedMate: () => 'У тебе був мат в один хід! Хочеш його пошукати?',
-    stalemate: () => 'Це пат, нічия. А в тебе був кращий хід!',
-    draw: () => 'Після цього ходу буде нічия. А в тебе був кращий хід!',
-    hangsMoved: (r) => `Тут заберуть ${WHOM[r.piece]}: поле ${r.square} під боєм. Дивись на стрілку.`,
-    ignoredThreat: (r) => `Суперник нападає на ${WHOM[r.piece]} на ${r.square}, і цей хід не рятує.`,
-    leftGuard: (r) => `Після цього ходу суперник зможе забрати ${WHOM[r.piece]} на ${r.square}.`,
-    missedCapture: (r) => `Так можна, але зараз вигідно забрати ${WHOM[r.piece]} на ${r.square}.`,
-    allowsFork: () => 'Обережно, вилка! Суперник нападе на дві твої фігури відразу.',
-    weaker: () => 'Після такої відповіді суперника тобі стане важче. Є кращий хід.',
-    losesCastling: () => 'Якщо король піде зараз, рокіровки вже не буде. Може, спершу сховати його?',
-    earlyQueen: () => 'Ферзю ще зарано виходити: його почнуть ганяти. Спершу виведи коней і слонів.',
-  };
-  const EXPLAIN = {
-    mate: () => 'Це мат!',
-    promotes: () => 'Пішак стане сильною фігурою.',
-    castles: () => 'Рокіровка сховає короля і введе в гру туру.',
-    escapes: () => 'Так найкраще врятуватися від шаху.',
-    forks: () => 'Це вилка: напад на дві цілі відразу!',
-    takes: (r) => `Вигідно забрати ${WHOM[r.piece]} на ${r.square}.`,
-    saves: () => 'Суперник щось атакує, і цей хід рятує від втрат.',
-    develops: () => 'Нова фігура виходить у гру.',
-    centre: () => 'Пішак займає центр.',
-    checks: () => 'Шах! Суперник мусить рятувати короля.',
-    attacks: (r) => `Так ти нападаєш на ${WHOM[r.piece]} без захисту на ${r.square}.`,
-    solid: () => 'Він нічого не втрачає і покращує твою позицію.',
-  };
-  const PRAISE = ['Чудово!', 'Так!', 'Влучно!', 'Молодець!', 'Саме так!', 'Блискуче!'];
 
   // ---------- Shared pieces of UI ----------
 
@@ -114,14 +39,16 @@
     readButton();
   });
 
-  // Reading aloud: the button is there only while the system has a fitting voice and the sound is not off.
-  const speaker = new window.ChessSpeech.Speaker(window.speechSynthesis, window.SpeechSynthesisUtterance, readButton);
+  // Reading aloud: the button is there only while the text can be read (a recording or a fitting voice of the system) and
+  // the sound is not off.
+  const speaker = new window.ChessSpeech.Speaker(window.speechSynthesis, window.SpeechSynthesisUtterance, readButton, { files: window.ChessVoices, Audio: window.Audio });
+  let said = ''; // the text on screen as `say` got it: a string or a list of parts
   function readButton() {
     Sound.hush(speaker.speaking);
     const b = $('[data-read]');
     if (!b) return;
     const label = speaker.speaking ? 'Зупинити читання' : 'Прочитати вголос';
-    b.hidden = Sound.mode() === 'off' || !(speaker.speaking || speaker.voice());
+    b.hidden = Sound.mode() === 'off' || !(speaker.speaking || speaker.can(said));
     b.title = label;
     b.setAttribute('aria-label', label);
     b.innerHTML = ICONS[speaker.speaking ? 'stop' : 'read'];
@@ -144,15 +71,17 @@
           <div class="extra"></div>
           <div class="actions"></div>
         </section></div></main>`;
-    $('[data-read]').onclick = () => (speaker.speaking ? speaker.stop() : speaker.speak($('.say').textContent));
+    said = '';
+    $('[data-read]').onclick = () => (speaker.speaking ? speaker.stop() : speaker.speak(said));
     readButton();
   }
 
   function say(text, mood) {
     speaker.stop();
-    const el = $('.say');
-    el.textContent = text;
+    said = text;
+    $('.say').textContent = [].concat(text).join(' ');
     $('.talk').className = 'talk ' + (mood || '');
+    readButton();
   }
 
   function actions(list, handlers) {
@@ -552,8 +481,8 @@
           Sound.play('hint');
           hinted++;
           board.mark('glow', [move.slice(0, 2)]);
-          if (hinted === 1) say(t.line ? 'Ходи цією фігурою.' : (!s.follow && !(s.long && s.game.played.length) && t.hint) || 'Поглянь на цю фігуру. Що вона може зробити?');
-          else { board.arrows([move]); say('Ходи за стрілкою.'); }
+          if (hinted === 1) say(t.line ? SAY.hintPiece : (!s.follow && !(s.long && s.game.played.length) && t.hint) || SAY.hintLook);
+          else { board.arrows([move]); say(SAY.hintArrow); }
         },
       });
 
@@ -562,12 +491,12 @@
         if (s.introMove) later(() => { board.show(s.game, { last: s.introMove }); moveSound(s.game); }, 700);
         if (t.move) board.arrows([t.move]);
         actions(s.options.map((o, k) => button('o' + k, o, 'option')), Object.fromEntries(s.options.map((_, k) => ['o' + k, () => {
-          if (s.answer(k).ok) finish(`${pick(PRAISE)} ${t.why}`);
+          if (s.answer(k).ok) finish([pick(PRAISE), t.why]);
           else {
             slip();
             Sound.play('wrong');
             $(`[data-do=o${k}]`).disabled = true;
-            say(s.options.length === 2 ? `Не зовсім. ${t.why}` : FEEDBACK.wrongAnswer, 'oops');
+            say(s.options.length === 2 ? [SAY.notQuite, t.why] : FEEDBACK.wrongAnswer, 'oops');
           }
         }])));
         return;
@@ -606,16 +535,16 @@
         if (res.done && !res.reply) {
           board.show(s.game, { last: uci });
           moveSound(s.game);
-          finish(t.line ? `${text} Дебют зіграно!` : text);
+          finish(t.line ? [text, SAY.openingDone] : text);
           return;
         }
         board.show(before(s.game), { last: uci });
         moveSound(before(s.game));
-        say(t.line ? text : s.long ? `${text} ${s.left === 1 && t.goal.type === 'mateIn' ? 'Тепер постав мат!' : 'Продовжуй.'}` : `${text} А тепер забери здобич!`, 'yay');
+        say(t.line ? text : [text, s.long ? (s.left === 1 && t.goal.type === 'mateIn' ? SAY.mateNow : SAY.goOn) : SAY.takePrize], 'yay');
         later(() => {
           board.show(s.game, { last: res.reply });
           moveSound(s.game);
-          if (res.done) finish(`${text} Дебют зіграно!`);
+          if (res.done) finish([text, SAY.openingDone]);
           else myTurn();
         }, t.line ? 900 : 1000);
       };
@@ -628,7 +557,7 @@
       Sound.play('star' + got);
       const next = progress.next(id);
       const { name } = progress.data;
-      say((got === 3 ? (name ? `Неймовірно! ${name} здобуває три зірки!` : 'Три зірки! Неймовірно!') : got === 2 ? 'Дві зірки! Дуже добре.' : 'Урок пройдено! Повтори його, щоб здобути більше зірок.') + (!basic && !next ? regionEnd(id) : ''), 'yay');
+      say([got === 3 ? (name ? LIVE.stars3(name) : SAY.stars3) : got === 2 ? SAY.stars2 : SAY.stars1, ...(!basic && !next ? regionEnd(id) : [])], 'yay');
       $('.extra').innerHTML = `<div class="prize">${stars(got)}</div>`;
       actions([
         next ? button('next', next.kind === 'bot' ? 'До суперника!' : 'Наступний урок', 'main', 'next') : button('map', 'До карти', 'main'),
@@ -647,7 +576,7 @@
   }
 
   // Said after the last node of a region.
-  const regionEnd = (id) => (!progress.current() ? ' Усю стежку пройдено!' : progress.regionDone(id) ? ' Розділ пройдено! Обери на карті, куди мандрувати далі.' : '');
+  const regionEnd = (id) => (!progress.current() ? [SAY.allDone] : progress.regionDone(id) ? [SAY.regionDone] : []);
 
   const go = (node) => { location.hash = `#/${node.kind}/${node.id}`; };
 
@@ -731,7 +660,7 @@
         if (b && !b.disabled) look(+b.dataset.ply);
       };
       board.flip(side === 'b');
-      say('Гра почалась. Хай щастить!');
+      say(SAY.started);
       controls();
       refresh(false);
       turn();
@@ -777,7 +706,7 @@
       if (same) same.focus({ preventScroll: true });
       if (view === null) { resume(); return; }
       board.unlock(null);
-      say(n ? `Так було після ходу ${Math.ceil(n / 2)}. Якщо гратимеш звідси, пізніші ходи зникнуть.` : 'Це початок партії. Якщо гратимеш звідси, усі ходи зникнуть.');
+      say(n ? LIVE.history(Math.ceil(n / 2)) : SAY.atStart);
       actions([button('from', 'Грати звідси', 'main'), button('live', 'До останнього ходу')], {
         from: () => {
           while (game.played.length > n) game.undo();
@@ -785,7 +714,7 @@
           controls();
           refresh(false);
           save();
-          say('Граємо звідси!');
+          say(SAY.fromHere);
           turn();
         },
         live: () => look(game.played.length),
@@ -830,7 +759,7 @@
       if (game.status().reason === 'mate') { pass(); return; }
       board.unlock(null);
       controls();
-      say('Дивлюся на твій хід…');
+      say(SAY.judging);
       stop = window.ChessBot.judge(was, uci, (found) => {
         stop = null;
         const r = window.ChessCoach.review(was, uci, found);
@@ -847,7 +776,7 @@
           refresh(true);
           save();
           turn();
-          if (change) say('Спробуй інший хід. Якщо важко, тисни «Підказка».');
+          if (change) say(SAY.tryOther);
         };
         actions([button('change', 'Змінити хід', 'main', 'undo'), button('keep', 'Лишити так')], { change: () => decide(true), keep: () => decide(false) });
         focusMain();
@@ -859,19 +788,19 @@
       if (st.over) { over(st); return; }
       if (game.side === side) {
         board.unlock(side);
-        if (st.check) say('Тобі шах! Рятуй короля.', 'oops');
-        else if (game.played.length) say('Твій хід.');
+        if (st.check) say(SAY.checkYou, 'oops');
+        else if (game.played.length) say(SAY.yourMove);
         return;
       }
       board.unlock(null);
-      say(st.check ? 'Ой, мені шах! Думаю…' : 'Думаю…');
+      say(st.check ? SAY.checkMe : SAY.thinking);
       stop = window.ChessBot.think(game, bot.level, (uci) => { stop = null; accept(uci); }, 650);
     }
 
     function hint() {
       if (game.side !== side || busy) return;
       busy = true;
-      say('Дай подумаю разом із тобою…');
+      say(SAY.thinkingHint);
       stop = window.ChessBot.think(game, 'hint', (uci) => {
         stop = null;
         busy = false;
@@ -879,7 +808,7 @@
         board.mark('glow', [uci.slice(0, 2)]);
         board.arrows([uci.slice(0, 4)]);
         const r = window.ChessCoach.explain(game, uci);
-        say(`Спробуй такий хід. ${EXPLAIN[r.code](r)}`);
+        say([SAY.tryThis].concat(EXPLAIN[r.code](r)));
       });
     }
 
@@ -888,7 +817,7 @@
       halt();
       pending = null;
       do game.undo(); while (game.played.length && game.side !== side);
-      say('Твій хід.');
+      say(SAY.yourMove);
       Sound.play('move');
       controls(); // after a finished game the buttons are different
       moved();
@@ -903,20 +832,17 @@
       if (again) refresh(false);
       else Sound.play(won ? 'win' : st.winner ? 'lose' : 'draw');
       const why = {
-        mate: won ? (progress.data.name ? `Мат! Перемагає ${progress.data.name}!` : 'Мат! Перемога твоя!') : 'Мат. Цього разу виграв суперник.',
-        stalemate: 'Пат! Ходів немає, шаху немає. Нічия.',
-        material: 'Нічия: фігур замало, щоб поставити мат.',
-        repetition: 'Нічия: позиція повторилася тричі.',
-        fifty: 'Нічия: 50 ходів без взяття і без ходів пішаками.',
+        mate: won ? (progress.data.name ? LIVE.won(progress.data.name) : SAY.won) : SAY.lost,
+        stalemate: SAY.stalemate, material: SAY.material, repetition: SAY.repetition, fifty: SAY.fifty,
       }[st.reason];
       if (free) {
-        say(why + (won ? ' Спробуй сильнішого суперника!' : ' Можеш повернути хід і спробувати інакше.'), won ? 'yay' : '');
+        say([why, won ? SAY.stronger : SAY.undoAndRetry], won ? 'yay' : '');
         actions([button('again', 'Зіграти ще', 'main', 'again'), button('undo', 'Хід назад', '', 'undo'), button('map', 'До карти', 'quiet')],
           { again: lobby, undo, map: () => { location.hash = '#/'; } });
         focusMain();
         return;
       }
-      say(why + regionEnd(id) + (won ? '' : ' Повертайся по перемогу!'), won ? 'yay' : '');
+      say([why, ...regionEnd(id), ...(won ? [] : [SAY.comeBack])], won ? 'yay' : '');
       $('.extra').insertAdjacentHTML('afterbegin', `<div class="prize">${stars(got)}</div>`);
       actions([
         button('map', 'До карти', 'main'),

@@ -2,12 +2,11 @@
 // Checks the learning content itself: positions, demos, solutions and the map order.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { Game, sqIndex } = require('../js/rules.js');
 const { Session, QUIZZES, GOALS, judge, accepted } = require('../js/tasks.js');
 const { LESSONS, BOTS, NODES, REGIONS, BASICS, BASIC_NODES, demoSteps } = require('../js/content.js');
 const { LEVELS } = require('../js/bot.js');
+const { FEEDBACK } = require('../js/phrases.js');
 
 const eachTask = (fn) => Object.entries(LESSONS).forEach(([id, l]) => l.tasks.forEach((t, i) => fn(t, `${id} #${i + 1}`)));
 // Rule of the square, counted by hand: White only pushes the a-h pawn, the king runs straight to its queening square.
@@ -166,14 +165,12 @@ test('feedback names the real reason', () => {
 });
 
 test('every feedback code has a text in the UI', () => {
-  const src = (f) => fs.readFileSync(path.join(__dirname, '../js', f), 'utf8');
-  const texts = src('app.js').match(/const FEEDBACK = \{([\s\S]*?)\n  \};/)[1];
   eachTask((t, name) => {
     if (!t.goal) return;
     const { game } = new Session(t);
     for (const m of game.moves()) {
       const code = judge(game, m, t.goal);
-      if (code) assert.ok(texts.includes(`    ${code}: '`), `${name} ${m}: ${code}`);
+      if (code) assert.ok(FEEDBACK[code], `${name} ${m}: ${code}`);
     }
   });
 });
