@@ -1,5 +1,7 @@
 # Online game for two, with voice and video: feasibility study
 
+> Status (2027-01-01): the owner dropped phase 1 (two players on one device). Online play is a separate release, on the `online-relay` branch.
+
 Checked on 2027-01-01. Nothing here is built. **[A]** marks an assumption or estimate that needs a test.
 **[L]** marks a question for a lawyer; this document is not legal advice.
 
