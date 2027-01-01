@@ -6,22 +6,81 @@
 <meta name="theme-color" content="#17324d">
 <title>Пішак-мандрівник</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/style.css">
+<script>
+// Error screen. Inline and in old syntax on purpose: it has to work when any other file does not load or parse.
+// While the page loads every failure is fatal, even in a file that is needed only later (the board, the bot).
+// Once the game is up, the message can be closed and the game goes on.
+(function () {
+  var base = location.href.split(/[?#]/)[0].replace(/[^\/]*$/, '') + 'js/';
+  var detail = '', box = null, closed = {};
+
+  window.addEventListener('error', function (e) {
+    var el = e.target, file, text;
+    if (el && el.tagName) { // a file did not load
+      file = el.getAttribute('href') || el.getAttribute('src') || '';
+      if (/^(css|js)\//.test(file)) detail = detail || 'Не завантажився файл ' + file;
+      return;
+    }
+    // Errors of browser extensions are not ours. From file:// the browser may hide the file name of our own scripts.
+    if (e.filename ? e.filename.indexOf(base) !== 0 : location.protocol !== 'file:') return;
+    text = e.message + (e.filename ? ' (' + e.filename.slice(base.length) + ':' + e.lineno + ')' : '');
+    if (!window.ChessReady) detail = detail || text;
+    else if (!e.filename || !closed[text]) show(text, true); // without a file name all errors look alike
+  }, true);
+
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!window.ChessReady || detail) show(detail, false);
+  });
+
+  function add(parent, tag, css, text) {
+    var el = document.createElement(tag);
+    el.style.cssText = css;
+    el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  }
+
+  function show(text, canClose) {
+    if (box) return;
+    var button = 'min-height:56px;margin:6px;padding:8px 20px;border:2px solid #c9750a;border-radius:16px;font:inherit;font-weight:700;color:#17324d;cursor:pointer;background:';
+    box = add(document.body, 'div', 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:99;overflow:auto;padding:24px 16px;text-align:center;background:#e4eef3;color:#17324d;font:500 18px/1.45 system-ui,sans-serif', '');
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-label', 'Ой, гра спіткнулася!');
+    add(box, 'h1', 'margin:8vh 0 12px;font-size:30px;line-height:1.15', 'Ой, гра спіткнулася!');
+    add(box, 'p', 'margin:0 auto 16px;max-width:30em', 'Це не твоя провина. Натисни кнопку, і спробуємо ще раз.');
+    var again = add(box, 'button', button + '#ffa62b', 'Перезавантажити гру');
+    again.onclick = function () { location.hash = '#/'; location.reload(); }; // to the map: the screen itself may be what fails
+    if (canClose) {
+      add(box, 'button', button + '#fff', 'Закрити й грати далі').onclick = function () {
+        closed[text] = true;
+        box.parentNode.removeChild(box);
+        box = null;
+      };
+    }
+    add(box, 'p', 'margin:24px auto 0;max-width:36em;font-size:16px;color:#47617a', 'Для дорослих: якщо не допомагає, оновіть браузер або відкрийте гру в іншому.');
+    add(box, 'p', 'margin:8px auto 0;max-width:36em;font-size:14px;color:#47617a;word-wrap:break-word', 'Версія ' + (window.ChessVersion || 'невідома') + '. ' + (text || 'Гра не запустилася'));
+    again.focus();
+  }
+})();
+</script>
+<link rel="stylesheet" href="css/style.css?v=1.0.0">
 </head>
 <body>
 <div id="app"></div>
 <noscript>Щоб грати, увімкни JavaScript у браузері.</noscript>
 <!-- Classic scripts in dependency order: ES modules do not load from file:// -->
-<script src="js/rules.js"></script>
-<script src="js/bot.js"></script>
-<script src="js/endgame.js"></script>
-<script src="js/tasks.js"></script>
-<script src="js/content.js"></script>
-<script src="js/coach.js"></script>
-<script src="js/progress.js"></script>
-<script src="js/art.js"></script>
-<script src="js/sound.js"></script>
-<script src="js/board.js"></script>
-<script src="js/app.js"></script>
+<script src="js/version.js?v=1.0.0"></script>
+<script src="js/rules.js?v=1.0.0"></script>
+<script src="js/bot.js?v=1.0.0"></script>
+<script src="js/endgame.js?v=1.0.0"></script>
+<script src="js/tasks.js?v=1.0.0"></script>
+<script src="js/content.js?v=1.0.0"></script>
+<script src="js/coach.js?v=1.0.0"></script>
+<script src="js/progress.js?v=1.0.0"></script>
+<script src="js/gate.js?v=1.0.0"></script>
+<script src="js/art.js?v=1.0.0"></script>
+<script src="js/sound.js?v=1.0.0"></script>
+<script src="js/board.js?v=1.0.0"></script>
+<script src="js/app.js?v=1.0.0"></script>
 </body>
 </html>

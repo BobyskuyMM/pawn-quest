@@ -7,6 +7,9 @@
   let ctx = null, mode = 'music';
   try { mode = MODES.find((m) => m === root.localStorage.getItem(KEY)) || mode; } catch (e) { /* storage blocked */ }
 
+  // Sound is an extra: when Web Audio fails, the game goes on in silence.
+  const safe = (fn) => (...args) => { try { fn(...args); } catch (e) { /* no sound this time */ } };
+
   // One note: frequency in Hz, start and length in seconds.
   function note(freq, start, length, volume, type) {
     const t = ctx.currentTime + start, osc = ctx.createOscillator(), gain = ctx.createGain();
@@ -88,8 +91,8 @@
     touched = true;
     update();
   }
-  for (const type of ['pointerdown', 'click', 'keydown']) root.addEventListener(type, wake, true);
-  document.addEventListener('visibilitychange', update);
+  for (const type of ['pointerdown', 'click', 'keydown']) root.addEventListener(type, safe(wake), true);
+  document.addEventListener('visibilitychange', safe(update));
 
   // Brings the audio in line with the mode; silent while the page is hidden.
   function update() {
@@ -100,7 +103,7 @@
     if (active && ctx.state !== 'running') ctx.resume().catch(() => {});
     if (!active && ctx.state === 'running') ctx.suspend().catch(() => {});
     const music = active && mode === 'music';
-    if (music && !timer) timer = setInterval(compose, 300);
+    if (music && !timer) timer = setInterval(safe(compose), 300);
     if (!music && timer) { clearInterval(timer); timer = null; }
   }
 
@@ -115,10 +118,10 @@
   function next() {
     mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
     try { root.localStorage.setItem(KEY, mode); } catch (e) { /* remembered until the page closes */ }
-    update();
-    play('right');
+    safe(update)();
+    safe(play)('right');
     return mode;
   }
 
-  root.ChessSound = { play, next, mode: () => mode };
+  root.ChessSound = { play: safe(play), next, mode: () => mode };
 })(window);

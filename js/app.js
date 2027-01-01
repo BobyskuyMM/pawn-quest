@@ -1,4 +1,4 @@
-// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>  #/play
+// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>  #/play  #/parents
 (function () {
   'use strict';
   const { Game } = window.ChessRules;
@@ -18,6 +18,7 @@
   // Timers and searches belong to the current screen and die with it.
   let cleanup = [];
   const later = (fn, ms) => { const t = setTimeout(fn, ms); cleanup.push(() => clearTimeout(t)); };
+  const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
   const FEEDBACK = {
@@ -218,11 +219,7 @@
         ${NODES.filter((x) => x.region === r.id).map((x) => nodeHtml(x, n++, current)).join('')}</ol></section>`).join('')}
       </div>
       <footer>${current ? '' : '<p class="finish">Усю стежку пройдено! Повертайся до будь-якого уроку чи суперника.</p>'}
-        <button type="button" class="link" data-do="reset">Почати все спочатку</button></footer></main>`;
-    $('[data-do=reset]').onclick = () => dialog(`<h2>Почати все спочатку?</h2><p>Зірки, збережені партії та ім’я зникнуть. Повернути їх не вийде.</p>
-      <div class="row-btns"><button type="button" class="btn" data-pick="">Ні, залишити</button><button type="button" class="btn danger" data-pick="yes">Так, стерти</button></div>`,
-    (v) => { if (v === 'yes') { progress.reset(); route(); window.scrollTo(0, 0); } });
-
+        <a class="link" href="#/parents">Батькам</a></footer></main>`;
     $('[data-do=name]').onclick = askName;
     greet();
     if (progress.data.name === null) askName();
@@ -265,6 +262,61 @@
     const at = current ? NODES.indexOf(current) : NODES.length - 1;
     svg.querySelector('.todo').setAttribute('d', line(pts));
     svg.querySelector('.done').setAttribute('d', line(pts.slice(0, at + 1)));
+  }
+
+  // ---------- Parents ----------
+
+  const GITHUB = 'https://github.com/BobyskuyMM/pawn-quest';
+  const outside = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
+
+  function showParents() {
+    app.innerHTML = `<header class="bar"><a class="round" href="#/" aria-label="До карти">${ICONS.back}</a><h1>Батькам</h1></header>
+      <main class="parents">
+      <section><h2>Чого вчить гра</h2>
+        <p>Гра для дітей 7–9 років, які вже знають, як ходять фігури. Уроків: ${Object.keys(LESSONS).length}, суперників-ботів: ${Object.keys(BOTS).length}. Є й вільна гра з підказками тренера.</p>
+        ${REGIONS.map((r) => `<h3>${r.title}</h3><p>${r.about}</p><ul>${r.lessons.map((id) =>
+          `<li>${LESSONS[id].title}<small>${LESSONS[id].short}</small></li>`).join('')}</ul>`).join('')}</section>
+      <section><h2>Приватність</h2>
+        <p>Гра нікуди не надсилає даних. У ній немає реєстрації, реклами й лічильників відвідувань.</p>
+        <p>Зірки, збережені партії, ім’я (якщо його ввести) та налаштування звуку зберігаються лише в цьому браузері (localStorage). Якщо очистити дані браузера, прогрес зникне.</p>
+        <p>Онлайн-версію розміщено на GitHub Pages. Як і будь-який хостинг, GitHub бачить IP-адресу, з якої відкривають сторінку.</p></section>
+      <section><h2>Зв’язок</h2>
+        <p>Є помилка чи ідея? Напишіть на ${outside(GITHUB + '/issues', 'сторінці звернень на GitHub')}. Вона публічна, тож не вказуйте там особистих даних дитини.</p></section>
+      <section><h2>Ліцензія</h2>
+        <p>Copyright (c) 2026 BobyskuyMM. Гра безкоштовна, код відкритий за ${outside(GITHUB + '/blob/main/LICENSE', 'ліцензією MIT')}.</p>
+        <p>Версія гри: ${window.ChessVersion}</p></section>
+      <section><h2>Почати все спочатку</h2>
+        <p>Зірки, збережені партії та ім’я зникнуть. Повернути їх не вийде.</p>
+        <button type="button" class="btn danger" data-do="reset">Стерти прогрес</button></section></main>`;
+    $('[data-do=reset]').onclick = askReset;
+  }
+
+  // Erases progress only after a right answer to a question for adults; a wrong one brings a new question.
+  function askReset() {
+    const { box, close } = dialog(`<form class="name-form"><h2>Стерти весь прогрес?</h2><p>Запитання для дорослих: <b class="sum"></b></p>
+      <input type="text" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="Відповідь">
+      <p class="wrong" role="status"></p>
+      <div class="row-btns"><button type="button" class="btn" data-pick="">Ні, залишити</button><button class="btn danger">Стерти</button></div></form>`, () => {});
+    const input = box.querySelector('input');
+    let question;
+    const ask = () => {
+      question = window.ChessGate.question();
+      box.querySelector('.sum').textContent = `скільки буде ${question.a} × ${question.b}?`;
+      input.value = '';
+      input.focus();
+    };
+    ask();
+    box.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!window.ChessGate.passes(question, input.value)) {
+        ask();
+        box.querySelector('.wrong').textContent = `Відповідь неправильна, нічого не стерто. Нове запитання: ${question.a} × ${question.b}.`;
+        return;
+      }
+      close();
+      progress.reset();
+      location.hash = '#/';
+    });
   }
 
   // ---------- Lesson ----------
@@ -462,7 +514,7 @@
   // With an id: a game on the map. Without: the free game, any strength, with a coach and no effect on the map.
   function showBot(id) {
     const free = !id, slot = free ? 'free' : 'game', old = (free && progress.data.free) || {};
-    let botId = id || (Object.hasOwn(BOTS, old.bot) ? old.bot : 'snail'), bot = BOTS[botId];
+    let botId = id || (has(BOTS, old.bot) ? old.bot : 'snail'), bot = BOTS[botId];
     let coach = free && old.coach !== false, tips = new Set();
     let view = null; // number of moves shown while looking at the history, null at the latest position
     let pending = null; // the child's move the coach is judging: {was, uci}
@@ -524,7 +576,7 @@
 
     function restore() {
       const g = progress.data[slot];
-      if (!g || (free ? !Object.hasOwn(BOTS, g.bot) : g.bot !== id) || !g.moves.length || !['w', 'b'].includes(g.side)) return null;
+      if (!g || (free ? !has(BOTS, g.bot) : g.bot !== id) || !g.moves.length || !['w', 'b'].includes(g.side)) return null;
       const replay = new Game();
       return g.moves.every((m) => replay.play(m)) && !replay.status().over ? { side: g.side, bot: g.bot, game: replay } : null;
     }
@@ -746,6 +798,9 @@
     if (kind === 'play') {
       window.scrollTo(0, 0);
       showBot();
+    } else if (kind === 'parents') {
+      window.scrollTo(0, 0);
+      showParents();
     } else if (node && progress.unlocked(id)) {
       window.scrollTo(0, 0);
       (kind === 'bot' ? showBot : showLesson)(id);
@@ -753,4 +808,5 @@
   }
   window.addEventListener('hashchange', route);
   route();
+  window.ChessReady = true; // the error screen in index.html waits for this
 })();
