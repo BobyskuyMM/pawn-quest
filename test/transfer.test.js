@@ -25,6 +25,7 @@ test('export, reset, import brings back stars, name and both games', () => {
   const p = new Progress(NODES, s, BASIC_NODES);
   [...NODES, ...BASIC_NODES].forEach((n, i) => p.complete(n.id, 1 + (i % 3)));
   p.setName('Їжачок 🦔 «Ґ»');
+  p.welcome();
   p.setGame(MAP_GAME);
   p.setGame(FREE_GAME, 'free');
   const before = structuredClone(p.data), code = encode(p.data);

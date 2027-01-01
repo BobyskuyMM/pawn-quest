@@ -7,8 +7,10 @@
 
   class Board {
     // onMove(from, to): called for any target square, legal or not. targets(from) -> [squares]
-    constructor(host, { onMove, targets }) {
+    // onSelect(square or null), optional: a piece was picked or dropped
+    constructor(host, { onMove, targets, onSelect }) {
       this.onMove = onMove;
+      this.onSelect = onSelect || (() => {});
       this.targets = targets;
       this.side = null; // colour the child may move now, or null when locked
       this.selected = null;
@@ -118,6 +120,7 @@
       const to = sq ? this.targets(sq) : [];
       this.mark('to', to);
       this.mark('hit', to.filter((t) => this.pieces.some((p) => p.square === t)));
+      this.onSelect(sq);
     }
 
     tap(sq) {

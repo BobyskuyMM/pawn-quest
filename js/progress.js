@@ -10,7 +10,8 @@
   // tasks: how many tasks each finished lesson had when it was last played.
   // last: the map node finished last, except replays in a region already done.
   // opened: map nodes without stars that are already open, so that a lesson inserted before them does not lock them.
-  const empty = () => ({ stars: {}, tasks: {}, opened: [], last: null, game: null, free: null, name: null });
+  // welcomed: false only until the first-run steps are done or skipped; saves without it are older than those steps.
+  const empty = () => ({ stars: {}, tasks: {}, opened: [], last: null, game: null, free: null, name: null, welcomed: false });
 
   // Player's name as shown on screen: one line, at most 20 characters.
   const cleanName = (text) => Array.from(String(text).replace(/\s+/g, ' ').trim()).slice(0, 20).join('').trim();
@@ -37,6 +38,7 @@
           old = !Array.isArray(saved.opened);
           if (!old) this.data.opened = nodes.map((n) => n.id).filter((id) => saved.opened.includes(id));
           if (nodes.some((n) => n.id === saved.last)) this.data.last = saved.last;
+          this.data.welcomed = saved.welcomed !== false;
           if (typeof saved.name === 'string') this.data.name = cleanName(saved.name);
           for (const slot of ['game', 'free']) {
             const g = saved[slot];
@@ -123,10 +125,14 @@
     // name: null = not asked yet, '' = the child skipped the question
     setName(text) { this.data.name = cleanName(text); this.save(); }
 
+    // The first-run steps are only for a player who has nothing here yet.
+    isNew() { return !this.data.welcomed && this.isEmpty(); }
+    welcome() { this.data.welcomed = true; this.save(); }
+
     reset() { this.replace(empty()); }
 
     // data: what ChessTransfer.decode returned. Returns the result of save().
-    replace(data) { this.data = data; this.settle(); return this.save(); }
+    replace(data) { this.data = Object.assign({ welcomed: true }, data); this.settle(); return this.save(); }
 
     // Nothing here would be missed if it were replaced.
     isEmpty() {

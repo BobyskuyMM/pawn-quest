@@ -118,6 +118,13 @@
     stronger: 'Спробуй сильнішого суперника!',
     undoAndRetry: 'Можеш повернути хід і спробувати інакше.',
     comeBack: 'Повертайся по перемогу!',
+    // The first run, step by step.
+    welcomeTap: 'Привіт! Торкнись білого пішака.',
+    welcomeDot: 'Бачиш крапки? Туди він може піти. Обери одну й торкнись.',
+    welcomeMoved: 'Ось так і ходять: спершу фігура, потім крапка.',
+    welcomeTake: 'А тепер забери чорного пішака: торкнись тури, потім пішака в кільці.',
+    welcomeTaken: 'Пішак твій! Кільце показує, кого можна забрати.',
+    welcomeKnow: 'Чи знаєш ти, як ходять усі фігури?',
   };
   // With a name or a number inside: these cannot be recorded, only the voice of the system reads them.
   const LIVE = {

@@ -14,3 +14,4 @@
 - A smoother bot difficulty curve.
 - One unfinished game per bot (now one slot for all).
 - Confirm region difficulty levels.
+- Service worker: take the recording list from the hash-checked saved js/voices.js, not from importScripts.

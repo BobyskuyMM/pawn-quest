@@ -1,4 +1,4 @@
-// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>  #/play  #/basics  #/parents
+// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>  #/play  #/basics  #/parents  #/welcome
 (function () {
   'use strict';
   const { Game } = window.ChessRules;
@@ -132,12 +132,13 @@
 
   // Skipping keeps the name as it was. The phrases below use the name as the subject: Ukrainian names change in
   // direct address ("Оленко!"), and a program cannot form that reliably.
-  function askName() {
+  // Asked once after the first success: in the first-run steps or, when those were skipped, after a lesson.
+  function askName(done) {
     const first = progress.data.name === null;
     const { box, close } = dialog(`<form class="name-form"><h2>Як тебе звати?</h2>
       <input type="text" maxlength="20" autocomplete="off" aria-label="Твоє ім’я" placeholder="Твоє ім’я">
       <div class="row-btns"><button type="button" class="btn" data-pick="skip">${first ? 'Пропустити' : 'Скасувати'}</button><button class="btn main">Готово</button></div></form>`,
-    () => { if (first) progress.setName(''); greet(); });
+    () => { if (first) progress.setName(''); done(); });
     const input = box.querySelector('input');
     input.value = progress.data.name || '';
     input.select();
@@ -145,7 +146,7 @@
       e.preventDefault();
       progress.setName(input.value);
       close();
-      greet();
+      done();
     });
   }
 
@@ -161,6 +162,7 @@
   const levelHtml = (r) => `<p class="level">${[1, 2, 3].map((i) => `<i class="${i <= r.level ? 'on' : ''}">${piece('b', 'p')}</i>`).join('')}<span>${LEVELS[r.level]}</span></p>`;
 
   function showMap() {
+    window.ChessOffline.onMap();
     const current = progress.current();
     let n = 0;
     app.innerHTML = `<main class="map">
@@ -173,9 +175,8 @@
       </div>
       <footer>${current ? '' : '<p class="finish">Усю стежку пройдено! Повертайся до будь-якого уроку чи суперника.</p>'}
         <a class="link" href="#/parents">Батькам</a></footer></main>`;
-    $('[data-do=name]').onclick = askName;
+    $('[data-do=name]').onclick = () => askName(greet);
     greet();
-    if (progress.data.name === null) askName();
 
     const draw = () => drawPath(current);
     draw();
@@ -217,6 +218,75 @@
     svg.querySelector('.done').setAttribute('d', pts.map((p, i) => (walked(i) ? line([pts[i - 1], p]) : '')).join(''));
   }
 
+  // ---------- First run: how to play on this board, and where to begin ----------
+
+  // ask: what to do; picked: what to do once a piece is picked; done: after the right move.
+  const WELCOME = [
+    { fen: '4k3/8/8/8/8/8/4P3/6K1 w - - 0 1', goal: { type: 'moves', accept: ['e2e3', 'e2e4'] }, from: 'e2', ask: SAY.welcomeTap, picked: SAY.welcomeDot, done: SAY.welcomeMoved },
+    { fen: '6k1/8/3p4/8/8/8/3R4/6K1 w - - 0 1', goal: { type: 'freeCapture' }, from: 'd2', ask: SAY.welcomeTake, picked: SAY.welcomeTake, done: SAY.welcomeTaken },
+  ];
+
+  function showWelcome() {
+    shell('Знайомство', piece('w', 'p'));
+    // `replace`: the "back" button of the browser should not lead into these steps again
+    const leave = (hash) => { progress.welcome(); location.replace(hash); };
+    $('.bar a').onclick = (e) => { e.preventDefault(); leave('#/'); };
+    let session = null, step = null;
+    const board = new Board($('.board-host'), {
+      targets: (from) => targetsOf(session.game)(from),
+      onMove: (from, to) => resolveMove(session.game, from, to, attempt),
+      onSelect: (sq) => { if (board.side) say(sq ? step.picked : step.ask); },
+    });
+    const dots = (now) => { $('.dots').innerHTML = [0, 1, 2].map((i) => `<i class="${i < now ? 'full' : i === now ? 'now' : ''}"></i>`).join(''); };
+
+    function play(n) {
+      step = WELCOME[n];
+      session = new Session(step);
+      dots(n);
+      board.show(session.game, { animate: false });
+      ready();
+      say(step.ask);
+      actions([button('skip', 'Пропустити', 'quiet')], { skip: () => leave('#/') });
+    }
+
+    function ready() {
+      board.mark('glow', [step.from]);
+      board.unlock('w');
+    }
+
+    function attempt(uci) {
+      const probe = session.game.clone(), res = session.attempt(uci);
+      board.unlock(null);
+      board.mark('glow', []);
+      if (!res.ok) {
+        probe.play(uci);
+        board.show(probe, { last: uci });
+        Sound.play('wrong');
+        say(FEEDBACK[res.code], 'oops');
+        later(() => { board.show(session.game); ready(); }, 1100);
+        return;
+      }
+      board.show(session.game, { last: uci });
+      moveSound(session.game);
+      Sound.play('right');
+      const n = WELCOME.indexOf(step);
+      progress.welcome();
+      dots(n + 1);
+      say([pick(PRAISE), step.done], 'yay');
+      const next = () => (n + 1 < WELCOME.length ? play(n + 1) : question());
+      actions([button('next', 'Далі', 'main', 'next')], { next: () => (progress.data.name === null ? askName(next) : next()) });
+      focusMain();
+    }
+
+    function question() {
+      board.show(new Game(), { animate: false });
+      say(SAY.welcomeKnow);
+      actions([button('yes', 'Так, знаю!', 'main'), button('no', 'Ще ні, покажи', 'main')], { yes: () => leave('#/'), no: () => leave('#/basics') });
+    }
+
+    play(0);
+  }
+
   // ---------- How the pieces move: a list beside the map, everything is open ----------
 
   function showBasics() {
@@ -239,6 +309,13 @@
         <p>Розділи карти незалежні: почати можна з будь-якого. Усередині розділу уроки відкриваються по черзі, а після них чекає суперник, якщо він там є. Порядок розділів на карті лише радить, куди йти далі.</p>
         ${[BASICS, ...REGIONS].map((r) => `<h3>${r.title}</h3><p>${r.about}${r.level ? `. Складність: ${['', 'легка', 'середня', 'висока'][r.level]}` : ''}</p><ul>${r.lessons.map((id) =>
           `<li>${LESSONS[id].title}<small>${LESSONS[id].short}</small></li>`).join('')}</ul>`).join('')}</section>
+      <section><h2>Перші кроки</h2>
+        <p>Під час першого запуску гра коротко показує, як ходити на дошці, і питає, чи дитина вже знає ходи фігур.</p>
+        <a class="btn" href="#/welcome">Показати ще раз</a></section>
+      <section><h2>Гра без інтернету</h2>
+        <p>Онлайн-версія сама зберігається на пристрої: близько 12 МБ разом із записами голосу. Відкрийте її з інтернетом і зачекайте кілька хвилин, далі вона працюватиме й без нього.</p>
+        <p>Гру можна додати на головний екран. У Safari на iPad чи iPhone: «Поділитися», потім «На Початковий екран». У Chrome: меню, потім «Установити» або «Додати на головний екран».</p>
+        <p>На iPad та iPhone гра з головного екрана має власний прогрес, окремий від Safari. Перенести його можна кодом, як описано нижче.</p></section>
       <section class="transfer"><h2>Зберегти або перенести прогрес</h2>
         <p>Копія містить зірки, ім’я та незавершені партії. Вона стане в пригоді після очищення браузера або на іншому пристрої.</p>
         <h3>Зберегти</h3>
@@ -565,6 +642,7 @@
         basic ? '' : button('play', 'Спробувати у грі', 'quiet'),
       ], { map: () => { location.hash = '#/'; }, play: () => { location.hash = '#/play'; }, next: () => go(next), again: () => { slips = 0; demo(0); } });
       focusMain();
+      if (name === null) later(() => askName(focusMain), 2000); // the stars first
     }
 
     demo(0);
@@ -870,10 +948,14 @@
     } else if (kind === 'parents') {
       window.scrollTo(0, 0);
       showParents();
+    } else if (kind === 'welcome') {
+      window.scrollTo(0, 0);
+      showWelcome();
     } else if (node && progress.unlocked(id)) {
       window.scrollTo(0, 0);
       (kind === 'bot' ? showBot : showLesson)(id);
-    } else showMap();
+    } else if (progress.isNew()) location.replace('#/welcome');
+    else showMap();
   }
   window.addEventListener('hashchange', route);
   route();

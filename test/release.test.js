@@ -13,7 +13,7 @@ const refs = [...html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)="(?!data:
 
 test('index.html loads every file with the current version', () => {
   assert.match(VERSION, /^\d+\.\d+\.\d+$/);
-  const wanted = [...scripts, 'css/style.css'].map((f) => `${f}?v=${VERSION}`);
+  const wanted = [...scripts, 'css/style.css', 'manifest.webmanifest', 'icons/icon-32.png', 'icons/apple-touch-icon.png'].map((f) => `${f}?v=${VERSION}`);
   assert.deepEqual([...refs].sort(), wanted.sort());
 });
 

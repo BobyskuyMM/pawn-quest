@@ -181,6 +181,25 @@ test('the basics are always open, and neither need the map nor change it', () =>
   assert.equal(new Progress(NODES, s, BASIC_NODES).stars('moveTake'), 3);
 });
 
+test('the first-run steps are for new players only, and once', () => {
+  const s = memory(), p = new Progress(NODES, s);
+  assert.equal(p.isNew(), true);
+  p.setGame({ bot: 'fox', side: 'w', moves: [] }, 'free'); // settings alone are no progress
+  assert.equal(new Progress(NODES, s).isNew(), true);
+  p.welcome(); // done or skipped
+  assert.equal(p.isNew(), false);
+  assert.equal(new Progress(NODES, s).isNew(), false);
+  p.reset();
+  assert.equal(new Progress(NODES, s).isNew(), true, 'after a reset the next child starts from the beginning');
+
+  for (const save of ['{"stars":{"free":2}}', '{"stars":{},"name":""}']) assert.equal(new Progress(NODES, memory({ [KEY]: save })).isNew(), false, 'played before these steps existed');
+  p.complete('free', 1); // came by a direct link
+  assert.equal(p.isNew(), false);
+  const q = new Progress(NODES, memory());
+  q.replace({ stars: {}, tasks: {}, opened: [], last: null, game: null, free: null, name: null });
+  assert.equal(q.isNew(), false, 'restored from a copy');
+});
+
 test('player name: asked once, cleaned, kept, cleared by a reset', () => {
   const old = memory({ [KEY]: '{"stars":{"free":2},"game":null}' });
   const p = new Progress(NODES, old);

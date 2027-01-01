@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
 <title>Пішак-мандрівник</title>
-<link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.webmanifest?v=1.0.0">
+<link rel="icon" type="image/png" href="icons/icon-32.png?v=1.0.0">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1.0.0">
+<meta name="apple-mobile-web-app-title" content="Пішак">
 <script>
 // Error screen. Inline and in old syntax on purpose: it has to work when any other file does not load or parse.
 // While the page loads every failure is fatal, even in a file that is needed only later (the board, the bot).
@@ -49,7 +52,36 @@
     add(box, 'h1', 'margin:8vh 0 12px;font-size:30px;line-height:1.15', 'Ой, гра спіткнулася!');
     add(box, 'p', 'margin:0 auto 16px;max-width:30em', 'Це не твоя провина. Натисни кнопку, і спробуємо ще раз.');
     var again = add(box, 'button', button + '#ffa62b', 'Перезавантажити гру');
-    again.onclick = function () { location.hash = '#/'; location.reload(); }; // to the map: the screen itself may be what fails
+    again.onclick = function () {
+      var left = false, timer;
+      var done = function () { // to the map: the screen itself may be what fails
+        if (left) return;
+        left = true;
+        location.hash = '#/';
+        location.reload();
+      };
+      // The broken release comes from the cache of sw.js. When a repaired one is waiting, it takes over first. Otherwise,
+      // with internet, the saved copy is dropped and the game comes from the host again. Recordings and progress stay.
+      var workers = null;
+      try { workers = navigator.serviceWorker; } catch (e) { /* blocked */ }
+      if (!workers || !workers.controller) { done(); return; }
+      timer = setTimeout(done, 3000);
+      workers.getRegistration().then(function (r) {
+        if (r && r.waiting) {
+          workers.addEventListener('controllerchange', done);
+          r.waiting.postMessage('activate');
+          return;
+        }
+        // sw.js answers GET only, so this one really asks the host.
+        return window.fetch(location.href.split(/[?#]/)[0], { method: 'HEAD', cache: 'no-store' }).then(function (answer) {
+          if (!answer.ok || left) { done(); return; }
+          clearTimeout(timer); // not to reload in the middle of the cleaning
+          return window.caches.keys().then(function (names) {
+            return Promise.all(names.filter(function (n) { return /^pawn-quest-\d/.test(n); }).map(function (n) { return window.caches['delete'](n); }));
+          }).then(function () { return r && r.unregister(); }).then(done);
+        });
+      })['catch'](done);
+    };
     if (canClose) {
       add(box, 'button', button + '#fff', 'Закрити й грати далі').onclick = function () {
         closed[text] = true;
@@ -85,6 +117,7 @@
 <script src="js/speech.js?v=1.0.0"></script>
 <script src="js/voices.js?v=1.0.0"></script>
 <script src="js/board.js?v=1.0.0"></script>
+<script src="js/offline.js?v=1.0.0"></script>
 <script src="js/app.js?v=1.0.0"></script>
 </body>
 </html>
