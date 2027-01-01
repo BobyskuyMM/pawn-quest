@@ -212,4 +212,5 @@ test('map: every lesson and bot appears exactly once, at least three strengths o
   assert.ok(new Set(Object.values(BOTS).map((b) => b.level)).size >= 3);
   Object.values(BOTS).forEach((b) => assert.ok(LEVELS[b.level]));
   assert.ok(REGIONS.every((r) => r.lessons.length));
+  REGIONS.forEach((r) => assert.ok([1, 2, 3].includes(r.level), `${r.id}: difficulty`));
 });

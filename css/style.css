@@ -71,6 +71,10 @@ a { color: inherit; text-decoration: none; }
 .sign { position: relative; z-index: 2; max-width: 640px; margin: 0 auto 22px; }
 .sign h2 { font-size: clamp(26px, 6vw, 38px); }
 .sign p { color: #35506a; }
+.level { display: flex; align-items: center; gap: 2px; margin-top: 6px; }
+.level i { width: 26px; height: 26px; opacity: .22; }
+.level .on { opacity: 1; }
+.level span { margin-left: 6px; }
 .region ol { list-style: none; max-width: 640px; margin: 0 auto; }
 .spot { position: relative; z-index: 2; padding-top: 11px; padding-bottom: 11px; }
 .s0 { padding-left: 0; }
@@ -87,6 +91,7 @@ a { color: inherit; text-decoration: none; }
 .label b { font-size: 20px; font-weight: 800; }
 .label small { font-size: 16px; color: #35506a; }
 .label em { margin-top: 5px; padding: 3px 12px; border-radius: 12px; background: var(--go); font-style: normal; font-size: 16px; font-weight: 800; }
+.label .fresh { background: var(--yay); color: #fff; }
 .locked .medal { border-color: #8ea3b3; background: #e9eff3; }
 .locked .medal > svg { opacity: .35; }
 .lock { position: absolute; right: -8px; bottom: -6px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #62798c; color: #fff; }

@@ -12,9 +12,6 @@
   try { storage = window.localStorage; } catch (e) { /* blocked: progress lives in memory */ }
   const progress = new window.ChessProgress.Progress(NODES, storage, BASIC_NODES);
 
-  // Regions in the order of this save: old saves may keep the old one.
-  const regions = () => REGIONS.slice().sort((a, b) => progress.nodes.findIndex((n) => n.region === a.id) - progress.nodes.findIndex((n) => n.region === b.id));
-
   const app = document.getElementById('app');
   const $ = (sel) => app.querySelector(sel);
 
@@ -231,6 +228,9 @@
 
   // ---------- Map ----------
 
+  const LEVELS = ['', 'Легко', 'Середньо', 'Складно'];
+  const levelHtml = (r) => `<p class="level">${[1, 2, 3].map((i) => `<i class="${i <= r.level ? 'on' : ''}">${piece('b', 'p')}</i>`).join('')}<span>${LEVELS[r.level]}</span></p>`;
+
   function showMap() {
     const current = progress.current();
     let n = 0;
@@ -239,8 +239,8 @@
       <div class="play-now"><p class="hello"><span></span> <button type="button" class="link" data-do="name"></button></p><a class="btn" href="#/play">${PORTRAITS.fox}<span>Вільна гра з ботом</span></a>
         <a class="btn" href="#/basics"><i class="pic">${piece('w', 'n')}</i><span>Як ходять фігури<small>Якщо ще не знаєш</small></span></a></div>
       <div class="trail"><svg class="path" aria-hidden="true"><path class="todo"/><path class="done"/></svg>
-      ${regions().map((r) => `<section class="region ${r.id}"><div class="sign"><h2>${r.title}</h2><p>${r.about}</p></div><ol>
-        ${progress.nodes.filter((x) => x.region === r.id).map((x) => nodeHtml(x, n++, current)).join('')}</ol></section>`).join('')}
+      ${REGIONS.map((r) => `<section class="region ${r.id}"><div class="sign"><h2>${r.title}</h2><p>${r.about}</p>${levelHtml(r)}</div><ol>
+        ${NODES.filter((x) => x.region === r.id).map((x) => nodeHtml(x, n++, current)).join('')}</ol></section>`).join('')}
       </div>
       <footer>${current ? '' : '<p class="finish">Усю стежку пройдено! Повертайся до будь-якого уроку чи суперника.</p>'}
         <a class="link" href="#/parents">Батькам</a></footer></main>`;
@@ -264,12 +264,12 @@
     const art = node.kind === 'bot' ? PORTRAITS[node.id] : piece(info.icon[0], info.icon[1]);
     const cls = ['node', node.kind, open ? 'open' : 'locked', got ? 'won' : '', here ? 'here' : ''].join(' ');
     const inner = `<span class="medal">${art}${open ? '' : `<span class="lock">${ICONS.lock}</span>`}</span>
-      <span class="label"><b>${info.title}</b><small>${info.short}</small>${got ? stars(got) : here ? '<em>Тобі сюди!</em>' : ''}</span>`;
+      <span class="label"><b>${info.title}</b><small>${info.short}</small>${got ? stars(got) : here ? `<em>${progress.total() ? 'Спробуй далі!' : 'Почни звідси!'}</em>` : ''}${progress.hasNew(node.id) ? '<em class="fresh">Є нові завдання</em>' : ''}</span>`;
     return `<li class="spot s${i % 4}">${open ? `<a class="${cls}" href="#/${node.kind}/${node.id}">${inner}</a>`
       : `<div class="${cls}" aria-disabled="true">${inner}<span class="sr">Ще закрито</span></div>`}</li>`;
   }
 
-  // A smooth line through the medals; the walked part is solid.
+  // A smooth line through the medals; it is solid between finished nodes and up to the recommended one.
   function drawPath(current) {
     const box = $('.trail').getBoundingClientRect();
     const svg = $('.path');
@@ -283,9 +283,9 @@
       const [px, py] = list[i - 1], my = (py + y) / 2;
       return `C${px} ${my} ${x} ${my} ${x} ${y}`;
     }).join('');
-    const at = current ? progress.nodes.indexOf(current) : NODES.length - 1;
+    const walked = (i) => i > 0 && progress.stars(NODES[i - 1].id) && (NODES[i] === current || progress.stars(NODES[i].id));
     svg.querySelector('.todo').setAttribute('d', line(pts));
-    svg.querySelector('.done').setAttribute('d', line(pts.slice(0, at + 1)));
+    svg.querySelector('.done').setAttribute('d', pts.map((p, i) => (walked(i) ? line([pts[i - 1], p]) : '')).join(''));
   }
 
   // ---------- How the pieces move: a list beside the map, everything is open ----------
@@ -307,7 +307,8 @@
       <main class="parents">
       <section><h2>Чого вчить гра</h2>
         <p>Гра для дітей 7–9 років, які вже знають, як ходять фігури. Для тих, хто ще не знає, є окремий розділ «${BASICS.title}»: він необов’язковий і відкритий завжди. Уроків на карті: ${NODES.filter((n) => n.kind === 'lesson').length}, суперників-ботів: ${Object.keys(BOTS).length}. Є й вільна гра з підказками тренера.</p>
-        ${[BASICS, ...regions()].map((r) => `<h3>${r.title}</h3><p>${r.about}</p><ul>${r.lessons.map((id) =>
+        <p>Розділи карти незалежні: почати можна з будь-якого. Усередині розділу уроки відкриваються по черзі, а після них чекає суперник, якщо він там є. Порядок розділів на карті лише радить, куди йти далі.</p>
+        ${[BASICS, ...REGIONS].map((r) => `<h3>${r.title}</h3><p>${r.about}${r.level ? `. Складність: ${['', 'легка', 'середня', 'висока'][r.level]}` : ''}</p><ul>${r.lessons.map((id) =>
           `<li>${LESSONS[id].title}<small>${LESSONS[id].short}</small></li>`).join('')}</ul>`).join('')}</section>
       <section class="transfer"><h2>Зберегти або перенести прогрес</h2>
         <p>Копія містить зірки, ім’я та незавершені партії. Вона стане в пригоді після очищення браузера або на іншому пристрої.</p>
@@ -627,7 +628,7 @@
       Sound.play('star' + got);
       const next = progress.next(id);
       const { name } = progress.data;
-      say(got === 3 ? (name ? `Неймовірно! ${name} здобуває три зірки!` : 'Три зірки! Неймовірно!') : got === 2 ? 'Дві зірки! Дуже добре.' : 'Урок пройдено! Повтори його, щоб здобути більше зірок.', 'yay');
+      say((got === 3 ? (name ? `Неймовірно! ${name} здобуває три зірки!` : 'Три зірки! Неймовірно!') : got === 2 ? 'Дві зірки! Дуже добре.' : 'Урок пройдено! Повтори його, щоб здобути більше зірок.') + (!basic && !next ? regionEnd(id) : ''), 'yay');
       $('.extra').innerHTML = `<div class="prize">${stars(got)}</div>`;
       actions([
         next ? button('next', next.kind === 'bot' ? 'До суперника!' : 'Наступний урок', 'main', 'next') : button('map', 'До карти', 'main'),
@@ -644,6 +645,9 @@
     const b = $('.actions .main');
     if (b) b.focus({ preventScroll: true });
   }
+
+  // Said after the last node of a region.
+  const regionEnd = (id) => (!progress.current() ? ' Усю стежку пройдено!' : progress.regionDone(id) ? ' Розділ пройдено! Обери на карті, куди мандрувати далі.' : '');
 
   const go = (node) => { location.hash = `#/${node.kind}/${node.id}`; };
 
@@ -898,7 +902,6 @@
       if (!free) progress.complete(id, got);
       if (again) refresh(false);
       else Sound.play(won ? 'win' : st.winner ? 'lose' : 'draw');
-      const next = free ? null : progress.next(id);
       const why = {
         mate: won ? (progress.data.name ? `Мат! Перемагає ${progress.data.name}!` : 'Мат! Перемога твоя!') : 'Мат. Цього разу виграв суперник.',
         stalemate: 'Пат! Ходів немає, шаху немає. Нічия.',
@@ -913,14 +916,12 @@
         focusMain();
         return;
       }
-      const more = !next ? (won ? ' Ти на вершині! Уся стежка позаду.' : ' Стежку пройдено! Спробуй ще раз здобути перемогу.')
-        : won ? '' : ' Партію дограно до кінця, тож стежка відкрита. Повертайся по перемогу!';
-      say(why + more, won ? 'yay' : '');
+      say(why + regionEnd(id) + (won ? '' : ' Повертайся по перемогу!'), won ? 'yay' : '');
       $('.extra').insertAdjacentHTML('afterbegin', `<div class="prize">${stars(got)}</div>`);
       actions([
-        next ? button('next', 'Далі стежкою', 'main', 'next') : button('map', 'До карти', 'main'),
+        button('map', 'До карти', 'main'),
         button('again', 'Зіграти ще', '', 'again'),
-      ], { next: () => go(next), map: () => { location.hash = '#/'; }, again: lobby });
+      ], { map: () => { location.hash = '#/'; }, again: lobby });
       focusMain();
     }
 

@@ -1,5 +1,5 @@
 // Progress as a text code, for a saved file or for copying to another device. No DOM.
-// Format 1: PAWNQUEST1.<base64 of JSON {stars, game, free, name, map}>.<checksum, 8 hex digits>
+// Format 1: PAWNQUEST1.<base64 of JSON {stars, tasks, opened, last, game, free, name}>.<checksum, 8 hex digits>
 // A code comes from outside, so decode() checks everything and returns a fresh object made only of known fields.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./rules.js'), require('./content.js'), require('./progress.js'));
@@ -8,7 +8,7 @@
   'use strict';
   const { Game } = Rules;
   const { NODES, BASIC_NODES, BOTS } = Content;
-  const { cleanName, mapOf } = Progress;
+  const { cleanName } = Progress;
 
   const VERSION = 1; // raise it when older versions of the game would misread the code
   const MAX = 100000; // characters; a long game takes about 1000
@@ -35,8 +35,8 @@
 
   // data: Progress.data
   function encode(data) {
-    const { stars, name, map } = data;
-    const json = JSON.stringify({ stars, game: exportGame(data.game), free: exportGame(data.free), name, map });
+    const { stars, tasks, opened, last, name } = data;
+    const json = JSON.stringify({ stars, tasks, opened, last, game: exportGame(data.game), free: exportGame(data.free), name });
     // btoa takes only Latin-1, so other letters become \uXXXX
     const body = btoa(json.replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
     return `PAWNQUEST${VERSION}.${body}.${checksum(body)}`;
@@ -60,19 +60,35 @@
   function check(raw) {
     const bad = { error: 'damaged' };
     if (!isObject(raw) || !isObject(raw.stars)) return bad;
-    const data = { stars: {}, game: null, free: null, name: null, map: 2 };
+    const data = { stars: {}, tasks: {}, opened: [], last: null, game: null, free: null, name: null };
+    const known = (list, id) => list.some((n) => n.id === id);
 
     // Lessons and bots are only ever added, so an unknown one means a newer release of the game.
     for (const id of Object.keys(raw.stars)) {
       const s = raw.stars[id];
       if (![1, 2, 3].includes(s)) return bad;
-      if (![...NODES, ...BASIC_NODES].some((n) => n.id === id)) return { error: 'newer' };
+      if (!known([...NODES, ...BASIC_NODES], id)) return { error: 'newer' };
       data.stars[id] = s;
     }
 
-    // Codes made before the map was reordered have no `map`.
-    if (raw.map !== undefined && ![1, 2].includes(raw.map)) return Number.isInteger(raw.map) && raw.map > 2 ? { error: 'newer' } : bad;
-    data.map = mapOf(raw.map, data.stars);
+    // Older codes do not have the next three: Progress fills them in. Some have `map`, which means nothing now.
+    if (raw.tasks !== undefined) {
+      if (!isObject(raw.tasks)) return bad;
+      for (const id of Object.keys(raw.tasks)) {
+        if (!has(data.stars, id) || !Number.isInteger(raw.tasks[id]) || raw.tasks[id] < 1) return bad;
+        data.tasks[id] = raw.tasks[id];
+      }
+    }
+    if (raw.opened !== undefined) {
+      if (!Array.isArray(raw.opened) || !raw.opened.every((id) => typeof id === 'string')) return bad;
+      if (!raw.opened.every((id) => known(NODES, id))) return { error: 'newer' };
+      data.opened = NODES.map((n) => n.id).filter((id) => raw.opened.includes(id));
+    }
+    if (raw.last !== undefined && raw.last !== null) {
+      if (typeof raw.last !== 'string') return bad;
+      if (!known(NODES, raw.last)) return { error: 'newer' };
+      data.last = raw.last;
+    }
 
     if (raw.name !== null) {
       if (typeof raw.name !== 'string' || cleanName(raw.name) !== raw.name) return bad;

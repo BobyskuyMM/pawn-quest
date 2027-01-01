@@ -5,16 +5,106 @@ const { Progress, KEY } = require('../js/progress.js');
 const { encode, decode } = require('../js/transfer.js');
 const { NODES, BASIC_NODES } = require('../js/content.js');
 
+// A code as 6e490df made it: the same envelope, but no `tasks`, `opened` and `last`.
+function oldCode({ stars, game, free, name, map }) {
+  const body = btoa(JSON.stringify({ stars, game, free, name, map }).replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+  let h = 0x811c9dc5;
+  for (const c of body) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193);
+  return `PAWNQUEST1.${body}.${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 const memory = (init = {}) => ({ d: init, getItem(k) { return this.d[k] ?? null; }, setItem(k, v) { this.d[k] = v; } });
 
-test('the map unlocks one node at a time from start to finish', () => {
+const ids = (nodes) => nodes.map((n) => n.id);
+const open = (p) => ids(p.nodes.filter((n) => p.unlocked(n.id)));
+const region = (id) => NODES.filter((n) => n.region === id);
+const FIRST = ['free', 'castling', 'fork', 'ladder', 'principles', 'skewer'];
+
+test('every region is open from the start, and inside it nodes open one at a time', () => {
+  for (const r of new Set(NODES.map((n) => n.region))) {
+    const p = new Progress(NODES, memory()), list = ids(region(r));
+    assert.deepEqual(open(p), FIRST);
+    list.forEach((id, i) => {
+      assert.deepEqual(list.filter((x) => p.unlocked(x)), list.slice(0, i + 1));
+      assert.equal(p.regionDone(id), false);
+      p.complete(id, 1); // the lowest result is enough to go on
+      assert.equal(p.next(id), region(r)[i + 1] || null, 'never into another region');
+    });
+    assert.equal(p.regionDone(list[0]), true);
+    assert.deepEqual(open(p).filter((id) => !list.includes(id)), FIRST.filter((id) => !list.includes(id)), 'other regions did not change');
+  }
+  assert.equal(new Progress(NODES, null).unlocked('zzz'), false);
+});
+
+test('the node to try next follows the region played last', () => {
   const p = new Progress(NODES, memory());
-  NODES.forEach((n, i) => {
-    assert.equal(p.current().id, n.id);
-    assert.deepEqual(NODES.map((x) => p.unlocked(x.id)), NODES.map((_, k) => k <= i));
-    p.complete(n.id, 1); // the lowest result is enough to go on
-  });
+  const after = (id) => { p.complete(id, 1); return p.current().id; };
+  assert.equal(p.current().id, 'free');
+  assert.equal(after('free'), 'defend');
+  assert.equal(after('ladder'), 'backrank');
+  assert.equal(after('free'), 'defend', 'playing again counts too');
+  ids(region('sky')).forEach((id) => p.complete(id, 1));
+  assert.equal(p.current().id, 'defend', 'after the last region: the first unfinished one');
+  ids(region('castle')).forEach((id) => p.complete(id, 1));
+  assert.equal(p.current().id, 'fork', 'after a finished region: the next one');
+  assert.equal(after('principles'), 'scholar');
+  assert.equal(after('castling'), 'scholar', 'a replay in a finished region does not lead away');
+  for (let left = NODES.filter((n) => !p.stars(n.id)).length; left; left--) {
+    assert.ok(p.unlocked(p.current().id));
+    p.complete(p.current().id, 1);
+  }
   assert.equal(p.current(), null);
+});
+
+test('a new lesson anywhere in a region locks nothing and is open to everyone who passed that point', () => {
+  for (const r of new Set(NODES.map((n) => n.region))) {
+    const list = region(r), from = NODES.indexOf(list[0]);
+    for (let done = 0; done <= list.length; done++) {
+      for (let at = 0; at <= list.length; at++) {
+        const s = memory(), p = new Progress(NODES, s, BASIC_NODES);
+        p.setName('');
+        list.slice(0, done).forEach((n) => p.complete(n.id, 2));
+        const was = open(p), code = encode(p.data);
+        const nodes = [...NODES];
+        nodes.splice(from + at, 0, { id: 'added', kind: 'lesson', region: r, tasks: 3 });
+        const imported = new Progress(nodes, memory(), BASIC_NODES);
+        imported.replace(decode(code).data);
+        for (const q of [new Progress(nodes, s, BASIC_NODES), imported]) {
+          const where = `${r}: ${done} done, added at ${at}`;
+          was.forEach((id) => assert.ok(q.unlocked(id), `${where}, ${id} closed`));
+          assert.equal(q.unlocked('added'), at <= done, where);
+          assert.equal(q.total(), done * 2);
+          assert.ok(q.unlocked(q.current().id), where);
+          if (done && at <= done) assert.equal(q.current().id, 'added', where);
+          assert.equal(q.hasNew('added'), false);
+          q.complete(q.current().id, 1);
+          was.forEach((id) => assert.ok(q.unlocked(id), `${where}, ${id} closed later`));
+        }
+      }
+    }
+  }
+});
+
+test('new tasks in a finished lesson are marked until it is played again, the stars stay', () => {
+  const more = (nodes, id) => nodes.map((n) => (n.id === id ? { ...n, tasks: n.tasks + 1 } : n));
+  for (const id of ['mate1', 'moveRook']) {
+    const s = memory(), p = new Progress(NODES, s, BASIC_NODES);
+    p.complete(id, 3);
+    assert.equal(p.hasNew(id), false);
+    const later = () => new Progress(more(NODES, id), s, more(BASIC_NODES, id));
+    const q = later();
+    assert.deepEqual([...NODES, ...BASIC_NODES].filter((n) => q.hasNew(n.id)).map((n) => n.id), [id]);
+    assert.equal(q.stars(id), 3);
+    q.setName('Оля');
+    assert.equal(later().hasNew(id), true, 'still new after another save');
+    const imported = new Progress(more(NODES, id), null, more(BASIC_NODES, id));
+    imported.replace(decode(encode(p.data)).data);
+    assert.equal(imported.hasNew(id), true, 'and after a transfer');
+    q.complete(id, 1);
+    assert.equal(q.hasNew(id), false);
+    assert.equal(later().hasNew(id), false);
+    assert.equal(later().stars(id), 3);
+  }
 });
 
 test('progress survives a reload, keeps the best stars, and can be reset', () => {
@@ -30,68 +120,49 @@ test('progress survives a reload, keeps the best stars, and can be reset', () =>
   assert.equal(new Progress(NODES, s).total(), 0);
 });
 
-// The order of the published prototype, written out: it must not follow changes of the map.
-const OLD_ORDER = ['free', 'defend', 'value', 'check', 'mate1', 'snail', 'castling', 'promotion', 'enpassant', 'stalemate', 'fox',
-  'fork', 'pin', 'owl', 'principles', 'scholar', 'italian', 'london', 'black', 'dragon', 'ladder', 'backrank', 'queenmate',
-  'patterns', 'mate2', 'rookmate', 'skewer', 'discovered', 'guard', 'pawnking', 'fourknights', 'traps', 'griffin'];
-const starsOf = (ids) => Object.fromEntries(ids.map((id) => [id, 2]));
-const load = (saved) => new Progress(NODES, memory({ [KEY]: JSON.stringify(saved) }), BASIC_NODES);
-// Done nodes come first and the next step is right after them.
-const noGaps = (p, done) => {
-  assert.deepEqual(p.nodes.slice(0, done).map((n) => p.stars(n.id) > 0), Array(done).fill(true));
-  assert.equal(p.current(), p.nodes[done] || null);
-  assert.ok(!p.current() || p.unlocked(p.current().id));
+// Older releases had one chain through the whole map. Both orders are written out: they must not follow the map.
+const CHAINS = {
+  prototype: ['free', 'defend', 'value', 'check', 'mate1', 'snail', 'castling', 'promotion', 'enpassant', 'stalemate', 'fox',
+    'fork', 'pin', 'owl', 'principles', 'scholar', 'italian', 'london', 'black', 'dragon', 'ladder', 'backrank', 'queenmate',
+    'patterns', 'mate2', 'rookmate', 'skewer', 'discovered', 'guard', 'pawnking', 'fourknights', 'traps', 'griffin'],
+  'mates first': ['free', 'defend', 'value', 'check', 'mate1', 'snail', 'castling', 'promotion', 'enpassant', 'stalemate', 'fox',
+    'fork', 'pin', 'owl', 'ladder', 'backrank', 'queenmate', 'patterns', 'mate2', 'rookmate', 'principles', 'scholar', 'italian',
+    'london', 'black', 'dragon', 'skewer', 'discovered', 'guard', 'pawnking', 'fourknights', 'traps', 'griffin'],
 };
+const starsOf = (list) => Object.fromEntries(list.map((id) => [id, 2]));
 
-test('the mates come before the openings for a new player', () => {
-  const at = (id) => NODES.findIndex((n) => n.id === id);
-  assert.equal(at('ladder'), at('owl') + 1);
-  assert.equal(at('principles'), at('rookmate') + 1);
-  assert.equal(at('skewer'), at('dragon') + 1);
-  assert.deepEqual(new Progress(NODES, null).nodes, NODES);
-});
-
-test('a prototype save at any point keeps its stars and everything it had unlocked, without gaps', () => {
-  for (let done = 0; done <= OLD_ORDER.length; done++) {
-    const saved = { stars: starsOf(OLD_ORDER.slice(0, done)), game: null, free: null, name: null };
-    const imported = new Progress(NODES, memory(), BASIC_NODES);
-    imported.replace(decode(encode(saved)).data);
-    for (const p of [load(saved), imported]) {
-      assert.equal(p.total(), done * 2);
-      OLD_ORDER.slice(0, done + 1).forEach((id) => assert.ok(p.unlocked(id), `${done}: ${id}`));
-      noGaps(p, done);
+test('old saves and old codes, with and without `map`, keep everything and do not light up as new', () => {
+  for (const [chain, maps] of [['prototype', [undefined, 1]], ['mates first', [2]]]) {
+    const order = CHAINS[chain];
+    for (const map of maps) {
+      for (let done = 0; done <= order.length; done++) {
+        const saved = { stars: starsOf([...order.slice(0, done), 'moveRook']), game: { bot: 'snail', side: 'w', coach: false, moves: ['e2e4'] }, free: null, name: 'Оля', map };
+        const s = memory({ [KEY]: JSON.stringify(saved) });
+        const imported = new Progress(NODES, memory(), BASIC_NODES);
+        imported.replace(decode(oldCode(saved)).data);
+        for (const p of [new Progress(NODES, s, BASIC_NODES), new Progress(NODES, s, BASIC_NODES), imported]) {
+          const where = `${chain}, map ${map}, ${done} done`;
+          assert.equal(p.total(), done * 2, where);
+          assert.equal(p.everything(), done * 2 + 2);
+          assert.equal(p.data.name, 'Оля');
+          assert.deepEqual(p.data.game, saved.game);
+          assert.equal('map' in p.data, false);
+          order.slice(0, done + 1).forEach((id) => assert.ok(p.unlocked(id), `${where}: ${id}`));
+          assert.ok([...NODES, ...BASIC_NODES].every((n) => !p.hasNew(n.id)), where);
+          assert.ok(done === order.length ? p.current() === null : p.unlocked(p.current().id), where);
+        }
+        assert.ok(JSON.parse(s.getItem(KEY)).opened, 'an old save is brought up to date when it is first opened');
+      }
     }
   }
 });
 
-test('a prototype save can be played to the end, with a reload after every step', () => {
-  for (let done = 0; done <= OLD_ORDER.length; done++) {
-    let saved = { stars: starsOf(OLD_ORDER.slice(0, done)), game: null };
-    for (let n = done; n < NODES.length; n++) {
-      const p = load(saved), open = NODES.filter((x) => p.unlocked(x.id)).map((x) => x.id);
-      noGaps(p, n);
-      p.complete(p.current().id, 1);
-      noGaps(p, n + 1);
-      saved = p.data;
-      const q = load(saved);
-      open.forEach((id) => assert.ok(q.unlocked(id), `${done}, step ${n}: ${id} closed again`));
-    }
-    assert.equal(load(saved).current(), null);
-    assert.deepEqual(load(saved).nodes, NODES, 'the finished map has the new order');
-  }
-});
-
-test('a save in the new order never falls back to the old one', () => {
-  for (let done = 0; done <= NODES.length; done++) {
-    const p = new Progress(NODES, memory(), BASIC_NODES);
-    NODES.slice(0, done).forEach((n) => p.complete(n.id, 1));
-    const code = encode(p.data);
-    for (const q of [load(p.data), load(decode(code).data)]) { assert.deepEqual(q.nodes, NODES); noGaps(q, done); }
-    // An old copy of the page drops the mark. Only right after the owl it is unclear which order it was.
-    if (done === NODES.findIndex((n) => n.id === 'owl') + 1) continue;
-    const { map, ...unmarked } = p.data;
-    assert.deepEqual(load(unmarked).nodes, NODES, `${done}`);
-  }
+test('an old save goes on in the region already begun', () => {
+  const order = CHAINS.prototype;
+  const at = (id) => new Progress(NODES, memory({ [KEY]: JSON.stringify({ stars: starsOf(order.slice(0, order.indexOf(id) + 1)) }) })).current().id;
+  assert.equal(at('defend'), 'value');
+  assert.equal(at('principles'), 'scholar', 'the openings, although the mates are empty');
+  assert.equal(at('dragon'), 'ladder');
 });
 
 test('the basics are always open, and neither need the map nor change it', () => {

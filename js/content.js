@@ -738,23 +738,25 @@
 
   // ---------- Map order ----------
 
-  // Changing this order leaves gaps in saved progress: see `oldOrder` in progress.js for how the last change was handled.
+  // Regions are independent and all open; their order is only the recommended one. Inside a region lessons open one after
+  // another, the bot last. A lesson may be added anywhere. `level`: difficulty, from 1 to 3.
   const REGIONS = [
-    { id: 'meadow', title: 'Зелена галявина', about: 'Бий, захищай і став перший мат', lessons: ['free', 'defend', 'value', 'check', 'mate1'], bot: 'snail' },
-    { id: 'castle', title: 'Старий замок', about: 'Особливі ходи та пат', lessons: ['castling', 'promotion', 'enpassant', 'stalemate'], bot: 'fox' },
-    { id: 'cave', title: 'Печера хитрощів', about: 'Вилка і зв’язка', lessons: ['fork', 'pin'], bot: 'owl' },
-    { id: 'tower', title: 'Вежа матів', about: 'Як довести перевагу до перемоги', lessons: ['ladder', 'backrank', 'queenmate', 'patterns', 'mate2', 'rookmate'] },
-    { id: 'summit', title: 'Вершина майстрів', about: 'Дебюти', lessons: ['principles', 'scholar', 'italian', 'london', 'black'], bot: 'dragon' },
-    { id: 'sky', title: 'Небесний острів', about: 'Хитрі удари, пішаки й пастки', lessons: ['skewer', 'discovered', 'guard', 'pawnking', 'fourknights', 'traps'], bot: 'griffin' },
+    { id: 'meadow', title: 'Зелена галявина', level: 1, about: 'Бий, захищай і став перший мат', lessons: ['free', 'defend', 'value', 'check', 'mate1'], bot: 'snail' },
+    { id: 'castle', title: 'Старий замок', level: 1, about: 'Особливі ходи та пат', lessons: ['castling', 'promotion', 'enpassant', 'stalemate'], bot: 'fox' },
+    { id: 'cave', title: 'Печера хитрощів', level: 2, about: 'Вилка і зв’язка', lessons: ['fork', 'pin'], bot: 'owl' },
+    { id: 'tower', title: 'Вежа матів', level: 2, about: 'Як довести перевагу до перемоги', lessons: ['ladder', 'backrank', 'queenmate', 'patterns', 'mate2', 'rookmate'] },
+    { id: 'summit', title: 'Вершина майстрів', level: 3, about: 'Дебюти', lessons: ['principles', 'scholar', 'italian', 'london', 'black'], bot: 'dragon' },
+    { id: 'sky', title: 'Небесний острів', level: 3, about: 'Хитрі удари, пішаки й пастки', lessons: ['skewer', 'discovered', 'guard', 'pawnking', 'fourknights', 'traps'], bot: 'griffin' },
   ];
 
   // For children who do not know the moves yet. Not a part of the map: always open, in any order, and nothing depends on it.
   const BASICS = { id: 'basics', title: 'Як ходять фігури', about: 'Обери фігуру і спробуй нею походити', lessons: ['moveRook', 'moveBishop', 'moveQueen', 'moveKing', 'moveKnight', 'movePawn', 'moveTake'] };
-  const BASIC_NODES = BASICS.lessons.map((id) => ({ id, kind: 'lesson', region: BASICS.id }));
+  const lessonNodes = (r) => r.lessons.map((id) => ({ id, kind: 'lesson', region: r.id, tasks: LESSONS[id].tasks.length }));
+  const BASIC_NODES = lessonNodes(BASICS);
 
-  // Flat list in unlock order: [{id, kind:'lesson'|'bot', region}]
+  // Flat list in map order: [{id, kind:'lesson'|'bot', region, tasks: how many (lessons only)}]
   const NODES = REGIONS.flatMap((r) => [
-    ...r.lessons.map((id) => ({ id, kind: 'lesson', region: r.id })),
+    ...lessonNodes(r),
     ...(r.bot ? [{ id: r.bot, kind: 'bot', region: r.id }] : []),
   ]);
 

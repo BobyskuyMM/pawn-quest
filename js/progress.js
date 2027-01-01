@@ -7,43 +7,36 @@
 
   // The key keeps the game's first working name: changing it would lose saved progress.
   const KEY = 'chess-trail-v1';
-  // map: 2 = today's map order, 1 = this save keeps the order of the prototype
-  const empty = () => ({ stars: {}, game: null, free: null, name: null, map: 2 });
-
-  // The prototype had the openings (summit) before the mates (tower).
-  function oldOrder(nodes) {
-    const rest = nodes.filter((n) => n.region !== 'tower');
-    const at = rest.map((n) => n.region).lastIndexOf('summit') + 1;
-    return [...rest.slice(0, at), ...nodes.filter((n) => n.region === 'tower'), ...rest.slice(at)];
-  }
-
-  // Which order a save needs. Prototype saves have no `map`. In the new order a child who was let into the openings
-  // would lose them or see an empty tower behind, so that save keeps the old order until the tower is done; then both
-  // orders are the same for it. Tower stars without the dragon are possible only in the new order.
-  function mapOf(map, stars) {
-    if (map === 2) return 2;
-    return stars.owl && !stars.rookmate && (stars.dragon || !stars.ladder) ? 1 : 2;
-  }
+  // tasks: how many tasks each finished lesson had when it was last played.
+  // last: the map node finished last, except replays in a region already done.
+  // opened: map nodes without stars that are already open, so that a lesson inserted before them does not lock them.
+  const empty = () => ({ stars: {}, tasks: {}, opened: [], last: null, game: null, free: null, name: null });
 
   // Player's name as shown on screen: one line, at most 20 characters.
   const cleanName = (text) => Array.from(String(text).replace(/\s+/g, ' ').trim()).slice(0, 20).join('').trim();
 
   // `storage` is localStorage or null; when it is blocked or full, progress lives until the page closes.
-  // `nodes`: the map in unlock order. `extra`: lessons outside the map, always open.
+  // `nodes`: the map in its recommended order, [{id, region, tasks?}]. Regions are independent of each other; inside a
+  // region nodes open one after another. `extra`: lessons outside the map, always open.
   class Progress {
     constructor(nodes, storage, extra = []) {
-      this.orders = { 1: oldOrder(nodes), 2: nodes };
+      this.nodes = nodes;
       this.extra = extra;
       this.storage = storage;
       this.data = empty();
+      let old = false;
       try {
         const saved = JSON.parse(storage.getItem(KEY));
         if (saved && typeof saved.stars === 'object' && saved.stars) {
+          const tasks = saved.tasks || {};
           for (const n of [...nodes, ...extra]) {
             const s = saved.stars[n.id];
             if (s >= 1 && s <= 3) this.data.stars[n.id] = Math.floor(s);
+            if (this.data.stars[n.id] && Number.isInteger(tasks[n.id]) && tasks[n.id] >= 1) this.data.tasks[n.id] = tasks[n.id];
           }
-          this.data.map = mapOf(saved.map, this.data.stars);
+          old = !Array.isArray(saved.opened);
+          if (!old) this.data.opened = nodes.map((n) => n.id).filter((id) => saved.opened.includes(id));
+          if (nodes.some((n) => n.id === saved.last)) this.data.last = saved.last;
           if (typeof saved.name === 'string') this.data.name = cleanName(saved.name);
           for (const slot of ['game', 'free']) {
             const g = saved[slot];
@@ -51,10 +44,16 @@
           }
         }
       } catch (e) { /* no storage or damaged data: start fresh */ }
+      this.settle();
+      if (old) this.save(); // an old save: what is new or open is counted from today's map
     }
 
-    // The map in the order of this save.
-    get nodes() { return this.orders[this.data.map]; }
+    // Fills in what older saves and codes do not have, and notes which nodes are open now.
+    settle() {
+      const { stars, tasks } = this.data;
+      for (const n of [...this.nodes, ...this.extra]) if (n.tasks && stars[n.id] && !tasks[n.id]) tasks[n.id] = n.tasks;
+      this.data.opened = this.nodes.filter((n) => !stars[n.id] && this.unlocked(n.id)).map((n) => n.id);
+    }
 
     // False when the browser did not store it and progress is only in memory.
     save() {
@@ -63,23 +62,54 @@
 
     stars(id) { return this.data.stars[id] || 0; }
 
-    unlocked(id) {
-      if (this.extra.some((n) => n.id === id)) return true;
-      const i = this.nodes.findIndex((n) => n.id === id);
-      return i === 0 || (i > 0 && (this.stars(id) > 0 || this.stars(this.nodes[i - 1].id) > 0));
+    // All nodes of the region `id` belongs to, in order.
+    siblings(id) {
+      const all = [...this.nodes, ...this.extra], node = all.find((n) => n.id === id);
+      return node ? all.filter((n) => n.region === node.region) : [];
     }
 
-    // The first node without stars, or null when the whole map is done.
-    current() { return this.nodes.find((n) => !this.stars(n.id)) || null; }
+    // Open: the first of its region, or any node from the previous one to the end of the region is done. Looking at later
+    // nodes too keeps a lesson open when it is inserted in a part the child has passed.
+    unlocked(id) {
+      if (this.extra.some((n) => n.id === id)) return true;
+      const list = this.siblings(id), i = list.findIndex((n) => n.id === id);
+      return i === 0 || (i > 0 && (this.data.opened.includes(id) || list.slice(i - 1).some((n) => this.stars(n.id) > 0)));
+    }
 
+    // The node to try next, or null when the whole map is done. Always an open one: the first without stars in its region.
+    // The region is the one played last; when that is finished, the next unfinished one after it, then from the start.
+    // Old saves do not know what was played last: there a region already begun goes first.
+    current() {
+      const todo = this.nodes.filter((n) => !this.stars(n.id));
+      const at = this.nodes.findIndex((n) => n.id === this.data.last);
+      if (at < 0) return todo.find((n) => this.siblings(n.id).some((x) => this.stars(x.id))) || todo[0] || null;
+      const { region } = this.nodes[at];
+      return todo.find((n) => n.region === region) || todo.find((n) => this.nodes.indexOf(n) > at) || todo[0] || null;
+    }
+
+    // The next node of the same region, or null at its end.
     next(id) {
-      const list = this.extra.some((n) => n.id === id) ? this.extra : this.nodes;
+      const list = this.siblings(id);
       return list[list.findIndex((n) => n.id === id) + 1] || null;
+    }
+
+    regionDone(id) { return this.siblings(id).every((n) => this.stars(n.id)); }
+
+    // The lesson got more tasks since it was last played.
+    hasNew(id) {
+      const node = [...this.nodes, ...this.extra].find((n) => n.id === id);
+      return !!node && this.stars(id) > 0 && node.tasks > this.data.tasks[id];
     }
 
     // Keeps the best result.
     complete(id, stars) {
-      if (stars > this.stars(id)) { this.data.stars[id] = stars; this.save(); }
+      const node = [...this.nodes, ...this.extra].find((n) => n.id === id);
+      // Playing again in a finished region does not lead away from the one in progress.
+      if (this.nodes.includes(node) && !this.regionDone(id)) this.data.last = id;
+      this.data.stars[id] = Math.max(stars, this.stars(id));
+      if (node.tasks) this.data.tasks[id] = node.tasks;
+      this.settle();
+      this.save();
     }
 
     // Stars on the map; `extra` lessons are counted only in everything().
@@ -93,10 +123,10 @@
     // name: null = not asked yet, '' = the child skipped the question
     setName(text) { this.data.name = cleanName(text); this.save(); }
 
-    reset() { this.data = empty(); this.save(); }
+    reset() { this.replace(empty()); }
 
     // data: what ChessTransfer.decode returned. Returns the result of save().
-    replace(data) { this.data = data; return this.save(); }
+    replace(data) { this.data = data; this.settle(); return this.save(); }
 
     // Nothing here would be missed if it were replaced.
     isEmpty() {
@@ -105,5 +135,5 @@
     }
   }
 
-  return { Progress, KEY, cleanName, mapOf };
+  return { Progress, KEY, cleanName };
 });

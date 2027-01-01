@@ -9,7 +9,7 @@ const { NODES, BASIC_NODES } = require('../js/content.js');
 const memory = (init = {}) => ({ d: init, getItem(k) { return this.d[k] ?? null; }, setItem(k, v) { this.d[k] = v; } });
 const MAP_GAME = { bot: 'fox', side: 'b', coach: false, moves: ['e2e4', 'e7e5'] };
 const FREE_GAME = { bot: 'griffin', side: 'w', coach: true, moves: ['d2d4'] };
-const RAW = { stars: { free: 3, defend: 1 }, game: MAP_GAME, free: FREE_GAME, name: 'Оля', map: 2 };
+const RAW = { stars: { free: 3, defend: 1 }, game: MAP_GAME, free: FREE_GAME, name: 'Оля', tasks: { free: 2, defend: 5 }, opened: ['value', 'castling'], last: 'defend' };
 
 // A code with a right checksum around any content, as a forger would make it.
 function checksum(text) {
@@ -39,7 +39,7 @@ test('export, reset, import brings back stars, name and both games', () => {
 
 test('the format stays readable: a code made by version 1.0.0', () => {
   const code = 'PAWNQUEST1.eyJzdGFycyI6eyJmcmVlIjozfSwiZ2FtZSI6bnVsbCwiZnJlZSI6bnVsbCwibmFtZSI6Ilx1MDQxZVx1MDQzYlx1MDQ0ZiJ9.e92bc7e6';
-  assert.deepEqual(decode(code), { data: { stars: { free: 3 }, game: null, free: null, name: 'Оля', map: 2 } });
+  assert.deepEqual(decode(code), { data: { stars: { free: 3 }, tasks: {}, opened: [], last: null, game: null, free: null, name: 'Оля' } });
 });
 
 test('an old save without name and free game can be exported', () => {
@@ -96,7 +96,7 @@ test('garbage, cut and mistyped codes are refused', () => {
 });
 
 test('a newer format, lesson or bot asks to update the game', () => {
-  for (const code of ['PAWNQUEST2.{anything}', wrap(JSON.stringify(RAW), 12), forge({ stars: { free: 3, someday: 1 } }), forge({ map: 3 }),
+  for (const code of ['PAWNQUEST2.{anything}', wrap(JSON.stringify(RAW), 12), forge({ stars: { free: 3, defend: 1, someday: 1 } }), forge({ opened: ['someday'] }), forge({ last: 'someday' }),
     forge({ game: { ...MAP_GAME, bot: 'phoenix' } }), forge({ free: { ...FREE_GAME, bot: 'toString' } })]) {
     assert.deepEqual(decode(code), { error: 'newer' }, code);
   }
@@ -106,8 +106,10 @@ test('a right checksum does not let wrong values in', () => {
   const game = (change) => forge({ game: { ...MAP_GAME, ...change } });
   assert.ok(decode(forge({})).data);
   const bad = [
-    ...[0, 4, -1, 1.5, '3', null, true, [3], {}].map((s) => forge({ stars: { free: s } })),
-    ...[0, -1, 1.5, '2', null, {}].map((map) => forge({ map })),
+    ...[0, 4, -1, 1.5, '3', null, true, [3], {}].map((s) => forge({ stars: { free: s, defend: 1 } })),
+    ...[5, null, [], { free: 0 }, { free: 1.5 }, { free: '2' }, { value: 3 }, { someday: 3 }].map((tasks) => forge({ tasks })),
+    ...[5, null, {}, 'free', [5], [['free']]].map((opened) => forge({ opened })),
+    ...[5, {}, ['free']].map((last) => forge({ last })),
     ...[5, {}, [], ' Оля', 'а\nб', 'я'.repeat(21)].map((name) => forge({ name })),
     ...[5, 'x', [], {}, true].map((g) => forge({ game: g })),
     ...['', 'wb', null, ['w']].map((side) => game({ side })),
@@ -122,7 +124,7 @@ test('unknown fields are dropped and prototypes stay clean', () => {
   const json = JSON.stringify({ ...clean, extra: 1, game: { ...MAP_GAME, extra: 1 } });
   assert.deepEqual(decode(wrap(json)), { data: clean });
   assert.deepEqual(decode(wrap('{"stars":{"__proto__":3},"game":null,"free":null,"name":null}')), { error: 'newer' });
-  assert.deepEqual(Object.keys(decode(wrap(json.replace('{', '{"__proto__":{"x":1},'))).data), ['stars', 'game', 'free', 'name', 'map']);
+  assert.deepEqual(Object.keys(decode(wrap(json.replace('{', '{"__proto__":{"x":1},'))).data), ['stars', 'tasks', 'opened', 'last', 'game', 'free', 'name']);
   assert.equal({}.x, undefined);
 });
 
