@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Game, sqIndex } = require('../js/rules.js');
 const { Session, QUIZZES, GOALS, judge, accepted } = require('../js/tasks.js');
-const { LESSONS, BOTS, NODES, REGIONS, demoSteps } = require('../js/content.js');
+const { LESSONS, BOTS, NODES, REGIONS, BASICS, BASIC_NODES, demoSteps } = require('../js/content.js');
 const { LEVELS } = require('../js/bot.js');
 
 const eachTask = (fn) => Object.entries(LESSONS).forEach(([id, l]) => l.tasks.forEach((t, i) => fn(t, `${id} #${i + 1}`)));
@@ -185,8 +185,28 @@ test('wrong moves are rejected without changing the position', () => {
   assert.equal(s.game.fen(), fen);
 });
 
+test('tasks with a star accept every legal move to a star and nothing else', () => {
+  eachTask((t, name) => {
+    if (!t.marks) return;
+    const { game } = new Session(t);
+    assert.equal(t.goal.type, 'moves', name);
+    assert.deepEqual(game.moves().filter((m) => t.marks.includes(m.slice(2, 4))).sort(), [...t.goal.accept].sort(), name);
+  });
+});
+
+test('the basics teach all six pieces and capturing, in short texts', () => {
+  assert.deepEqual(BASICS.lessons.slice(0, 6).map((id) => LESSONS[id].icon[1]).sort(), ['b', 'k', 'n', 'p', 'q', 'r']);
+  for (const id of BASICS.lessons) {
+    const { demo, tasks, icon } = LESSONS[id];
+    for (const s of [...demo, ...tasks]) assert.ok(s.text.length <= 85, s.text);
+    if (id === 'moveTake') continue;
+    for (const t of tasks) assert.equal(new Session(t).game.find(t.solution).piece & 7, ' pnbrqk'.indexOf(icon[1]), `${id}: ${t.text}`);
+  }
+});
+
 test('map: every lesson and bot appears exactly once, at least three strengths of bots', () => {
-  const ids = NODES.map((n) => n.id);
+  const ids = [...NODES, ...BASIC_NODES].map((n) => n.id);
+  assert.ok(NODES.every((n) => n.region !== BASICS.id), 'the basics stay off the map');
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual([...ids].sort(), [...Object.keys(LESSONS), ...Object.keys(BOTS)].sort());
   assert.ok(new Set(Object.values(BOTS).map((b) => b.level)).size >= 3);

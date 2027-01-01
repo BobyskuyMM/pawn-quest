@@ -612,6 +612,117 @@
         { fen: 'r1bBkb1r/pppn1ppp/8/3n4/3P4/8/PP2PPPP/R2QKBNR b KQkq - 0 1', text: 'Граєш чорними. Білі забрали ферзя і самі потрапили в пастку. Дай шах!', goal: { type: 'check' }, follow: true, solution: 'f8b4', hint: 'Затулитися білі зможуть лише ферзем.' },
       ],
     },
+
+    // ----- Optional section "How the pieces move" (BASICS below). Every position needs both kings. -----
+
+    moveRook: {
+      title: 'Тура', icon: 'wr', short: 'Ходить прямо',
+      demo: [
+        { fen: '4k3/8/8/8/3R4/8/8/7K w - - 0 1', text: 'Це тура. Вона ходить прямо: вперед, назад і вбік.', arrows: ['d4d8', 'd4d1', 'd4a4', 'd4h4'] },
+        { move: 'd4h4', text: 'За один хід тура йде на скільки завгодно клітинок.' },
+        { fen: '4k3/8/8/8/3R1P2/8/8/7K w - - 0 1', text: 'Стрибати тура не вміє. Тут дорогу закрив свій пішак.', marks: ['f4'], arrows: ['d4e4'] },
+      ],
+      tasks: [
+        { fen: '4k3/8/8/8/8/8/8/R5K1 w - - 0 1', text: 'Торкни туру, а потім зірочку (a6).', marks: ['a6'], goal: { type: 'moves', accept: ['a1a6'] }, solution: 'a1a6' },
+        { fen: 'k7/8/8/1R6/8/8/8/6K1 w - - 0 1', text: 'Тепер убік! Постав туру на зірочку (g5).', marks: ['g5'], goal: { type: 'moves', accept: ['b5g5'] }, solution: 'b5g5' },
+        { fen: '7k/8/5R2/8/8/R7/8/7K w - - 0 1', text: 'Яка тура дійде до зірочки (d6)?', marks: ['d6'], goal: { type: 'moves', accept: ['f6d6'] }, solution: 'f6d6' },
+        { fen: 'k7/8/8/7R/8/3P4/8/3R2K1 w - - 0 1', text: 'Одній турі заважає пішак. Хто дійде до зірочки (d5)?', marks: ['d5'], goal: { type: 'moves', accept: ['h5d5'] }, solution: 'h5d5' },
+      ],
+    },
+
+    moveBishop: {
+      title: 'Слон', icon: 'wb', short: 'Ходить навскоси',
+      demo: [
+        { fen: '4k3/8/8/8/3B4/8/8/7K w - - 0 1', text: 'Це слон. Він ходить тільки навскоси.', arrows: ['d4a7', 'd4h8', 'd4a1', 'd4g1'] },
+        { move: 'd4g7', text: 'За один хід слон йде на скільки завгодно клітинок.' },
+        { text: 'Цей слон завжди ходить темними полями. А інший слон ходить світлими.' },
+        { fen: '4k3/8/8/8/3B4/8/5P2/7K w - - 0 1', text: 'Стрибати слон не вміє. Тут дорогу закрив свій пішак.', marks: ['f2'], arrows: ['d4e3'] },
+      ],
+      tasks: [
+        { fen: 'k7/8/8/8/8/8/7P/2B3K1 w - - 0 1', text: 'Постав слона на зірочку (g5).', marks: ['g5'], goal: { type: 'moves', accept: ['c1g5'] }, solution: 'c1g5' },
+        { fen: 'k7/6B1/8/8/8/8/7P/6K1 w - - 0 1', text: 'Слон уміє ходити й назад. Постав його на зірочку (b2).', marks: ['b2'], goal: { type: 'moves', accept: ['g7b2'] }, solution: 'g7b2' },
+        { fen: 'k7/8/8/8/8/8/8/K1B2B2 w - - 0 1', text: 'Зірочка (h6) на темному полі. Який слон туди дійде?', marks: ['h6'], goal: { type: 'moves', accept: ['c1h6'] }, solution: 'c1h6' },
+        { fen: '7k/8/8/8/8/8/8/K1B2B2 w - - 0 1', text: 'А тепер зірочка (b5) на світлому полі.', marks: ['b5'], goal: { type: 'moves', accept: ['f1b5'] }, solution: 'f1b5' },
+      ],
+    },
+
+    moveQueen: {
+      title: 'Ферзь', icon: 'wq', short: 'Найсильніша фігура',
+      demo: [
+        { fen: '4k3/8/8/8/3Q4/8/8/7K w - - 0 1', text: 'Це ферзь. Він ходить прямо, як тура…', arrows: ['d4d8', 'd4d1', 'd4a4', 'd4h4'] },
+        { text: '…і навскоси, як слон. Тому він найсильніший!', arrows: ['d4a7', 'd4h8', 'd4a1', 'd4g1'] },
+        { fen: '4k3/8/8/8/3Q1P2/8/8/7K w - - 0 1', text: 'Але стрибати через фігури ферзь не вміє.', marks: ['f4'], arrows: ['d4e4'] },
+      ],
+      tasks: [
+        { fen: 'k7/8/8/8/8/8/8/3Q2K1 w - - 0 1', text: 'Піди прямо: постав ферзя на зірочку (d6).', marks: ['d6'], goal: { type: 'moves', accept: ['d1d6'] }, solution: 'd1d6' },
+        { fen: 'k7/8/8/8/8/8/3Q4/6K1 w - - 0 1', text: 'А тепер навскоси, на зірочку (h6).', marks: ['h6'], goal: { type: 'moves', accept: ['d2h6'] }, solution: 'd2h6' },
+        { fen: 'k7/7Q/8/8/8/8/8/6K1 w - - 0 1', text: 'Далека дорога назад! Зірочка на b1.', marks: ['b1'], goal: { type: 'moves', accept: ['h7b1'] }, solution: 'h7b1' },
+        { fen: 'k7/8/8/8/8/8/1Q6/K4B1R w - - 0 1', text: 'Тура, слон чи ферзь? Хто дійде до зірочки (e5)?', marks: ['e5'], goal: { type: 'moves', accept: ['b2e5'] }, solution: 'b2e5' },
+      ],
+    },
+
+    moveKing: {
+      title: 'Король', icon: 'wk', short: 'Найголовніша фігура',
+      demo: [
+        { fen: '4k3/8/8/8/3K4/8/8/8 w - - 0 1', text: 'Це король. Він ходить на одну клітинку в будь-який бік.', marks: ['c5', 'd5', 'e5', 'e4', 'e3', 'd3', 'c3', 'c4'] },
+        { fen: '4r2k/8/8/8/3K4/8/8/8 w - - 0 1', text: 'Королю не можна ставати туди, куди б’є суперник.', marks: ['e3', 'e4', 'e5'], arrows: ['e8e3'] },
+        { fen: '6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 1', move: 'd1d8', text: 'На короля напали, а врятуватися ніяк? Це мат, кінець гри. Бережи короля!' },
+      ],
+      tasks: [
+        { fen: 'k7/8/8/8/8/8/P7/4K3 w - - 0 1', text: 'Постав короля на зірочку (e2).', marks: ['e2'], goal: { type: 'moves', accept: ['e1e2'] }, solution: 'e1e2' },
+        { fen: 'k7/8/8/8/3K4/8/P7/8 w - - 0 1', text: 'Король ходить і навскоси. Зірочка на e5.', marks: ['e5'], goal: { type: 'moves', accept: ['d4e5'] }, solution: 'd4e5' },
+        { fen: '4r2k/8/8/8/3K4/8/8/8 w - - 0 1', text: 'Зірочки на c5 та e5. Одну б’є тура. Обери безпечну!', marks: ['c5', 'e5'], goal: { type: 'moves', accept: ['d4c5'] }, solution: 'd4c5' },
+        { fen: '8/8/3k4/8/3K4/8/P7/8 w - - 0 1', text: 'Королі не стають поруч. Обери зірочку: d5 чи c4?', marks: ['d5', 'c4'], goal: { type: 'moves', accept: ['d4c4'] }, solution: 'd4c4' },
+      ],
+    },
+
+    moveKnight: {
+      title: 'Кінь', icon: 'wn', short: 'Стрибає літерою «Г»',
+      demo: [
+        { fen: '4k3/8/8/8/3N4/8/8/7K w - - 0 1', text: 'Це кінь. Він ходить літерою «Г»: дві клітинки прямо й одна вбік.', marks: ['c6', 'e6', 'f5', 'f3', 'e2', 'c2', 'b3', 'b5'] },
+        { move: 'd4f5', text: 'Дві клітинки праворуч, одна вгору. Готово!' },
+        { fen: START, move: 'g1f3', text: 'Тільки кінь уміє стрибати через інші фігури!' },
+      ],
+      tasks: [
+        { fen: 'k7/8/8/8/4N3/8/7P/6K1 w - - 0 1', text: 'Стрибни конем на зірочку (f6).', marks: ['f6'], goal: { type: 'moves', accept: ['e4f6'] }, solution: 'e4f6' },
+        { fen: 'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR w KQkq - 0 1', text: 'Перестрибни через пішаків на зірочку (c3).', marks: ['c3'], goal: { type: 'moves', accept: ['b1c3'] }, solution: 'b1c3' },
+        { fen: 'k7/8/8/6N1/8/2N5/8/6K1 w - - 0 1', text: 'Який кінь дострибне до зірочки (d5)?', marks: ['d5'], goal: { type: 'moves', accept: ['c3d5'] }, solution: 'c3d5' },
+        { fen: 'k7/8/8/8/8/8/7P/N5K1 w - - 0 1', text: 'Виведи коня з кутка на зірочку: b3 або c2.', marks: ['b3', 'c2'], goal: { type: 'moves', accept: ['a1b3', 'a1c2'] }, solution: 'a1b3' },
+      ],
+    },
+
+    movePawn: {
+      title: 'Пішак', icon: 'wp', short: 'Тільки вперед',
+      demo: [
+        { fen: '4k3/8/8/8/8/8/4P3/6K1 w - - 0 1', move: 'e2e3', text: 'Це пішак. Він ходить тільки вперед, на одну клітинку.' },
+        { fen: '4k3/8/8/8/8/8/4P3/6K1 w - - 0 1', move: 'e2e4', text: 'Перший хід пішака може бути й на дві клітинки.' },
+        { fen: '4k3/8/8/4p3/4P3/8/8/6K1 w - - 0 1', text: 'Якщо попереду хтось стоїть, пішак не пройде.', marks: ['e5'] },
+        { fen: '4k3/8/8/3p4/4P3/8/8/6K1 w - - 0 1', move: 'e4d5', text: 'А забирає пішак навскоси, на одну клітинку вперед.' },
+      ],
+      tasks: [
+        { fen: '4k3/8/8/8/8/8/3P4/6K1 w - - 0 1', text: 'Один крок уперед, на зірочку (d3).', marks: ['d3'], goal: { type: 'moves', accept: ['d2d3'] }, solution: 'd2d3' },
+        { fen: '4k3/8/8/8/8/8/2P5/6K1 w - - 0 1', text: 'Це перший хід пішака. Піди на дві клітинки (c4).', marks: ['c4'], goal: { type: 'moves', accept: ['c2c4'] }, solution: 'c2c4' },
+        { fen: '4k3/8/8/1p6/1P6/5P2/8/6K1 w - - 0 1', text: 'Один білий пішак застряг. Піди іншим пішаком.', goal: { type: 'moves', accept: ['f3f4'] }, solution: 'f3f4' },
+        { fen: 'k7/8/8/2n5/3P4/8/8/6K1 w - - 0 1', text: 'Забери коня пішаком. Пам’ятай: навскоси!', goal: { type: 'freeCapture' }, solution: 'd4c5' },
+      ],
+    },
+
+    moveTake: {
+      title: 'Як забирати фігури', icon: 'bn', short: 'Стань на їхнє місце',
+      demo: [
+        { fen: '4k3/8/8/3n4/8/8/8/3R2K1 w - - 0 1', text: 'Тура може дійти до чорного коня. Заберімо його!', arrows: ['d1d5'] },
+        { move: 'd1d5', text: 'Тура стала на місце коня, а кінь зник із дошки.' },
+        { fen: '4k3/8/8/8/3R1P2/8/8/7K w - - 0 1', text: 'Своїх фігур забирати не можна.', marks: ['f4'] },
+        { text: 'І королів не забирають ніколи.', marks: ['e8', 'h1'] },
+      ],
+      tasks: [
+        { fen: 'k7/8/8/1R3n2/8/8/8/6K1 w - - 0 1', text: 'Забери коня турою.', goal: { type: 'freeCapture' }, solution: 'b5f5' },
+        { fen: 'k7/8/8/6r1/8/8/8/K1B5 w - - 0 1', text: 'Забери туру слоном.', goal: { type: 'freeCapture' }, solution: 'c1g5' },
+        { fen: 'k7/8/5b2/8/4N3/8/8/6K1 w - - 0 1', text: 'Забери слона конем.', goal: { type: 'freeCapture' }, solution: 'e4f6' },
+        { fen: '7k/8/8/4p3/4K3/8/8/8 w - - 0 1', text: 'Король теж уміє забирати. Візьми пішака!', goal: { type: 'freeCapture' }, solution: 'e4e5' },
+        { fen: 'k7/3n4/8/8/8/6b1/8/K2Q4 w - - 0 1', text: 'Ферзь може забрати тільки одну фігуру. Яку?', goal: { type: 'freeCapture' }, solution: 'd1d7' },
+      ],
+    },
   };
 
   // ---------- Bots ----------
@@ -627,14 +738,19 @@
 
   // ---------- Map order ----------
 
+  // Changing this order leaves gaps in saved progress: see `oldOrder` in progress.js for how the last change was handled.
   const REGIONS = [
     { id: 'meadow', title: 'Зелена галявина', about: 'Бий, захищай і став перший мат', lessons: ['free', 'defend', 'value', 'check', 'mate1'], bot: 'snail' },
     { id: 'castle', title: 'Старий замок', about: 'Особливі ходи та пат', lessons: ['castling', 'promotion', 'enpassant', 'stalemate'], bot: 'fox' },
     { id: 'cave', title: 'Печера хитрощів', about: 'Вилка і зв’язка', lessons: ['fork', 'pin'], bot: 'owl' },
-    { id: 'summit', title: 'Вершина майстрів', about: 'Дебюти', lessons: ['principles', 'scholar', 'italian', 'london', 'black'], bot: 'dragon' },
     { id: 'tower', title: 'Вежа матів', about: 'Як довести перевагу до перемоги', lessons: ['ladder', 'backrank', 'queenmate', 'patterns', 'mate2', 'rookmate'] },
+    { id: 'summit', title: 'Вершина майстрів', about: 'Дебюти', lessons: ['principles', 'scholar', 'italian', 'london', 'black'], bot: 'dragon' },
     { id: 'sky', title: 'Небесний острів', about: 'Хитрі удари, пішаки й пастки', lessons: ['skewer', 'discovered', 'guard', 'pawnking', 'fourknights', 'traps'], bot: 'griffin' },
   ];
+
+  // For children who do not know the moves yet. Not a part of the map: always open, in any order, and nothing depends on it.
+  const BASICS = { id: 'basics', title: 'Як ходять фігури', about: 'Обери фігуру і спробуй нею походити', lessons: ['moveRook', 'moveBishop', 'moveQueen', 'moveKing', 'moveKnight', 'movePawn', 'moveTake'] };
+  const BASIC_NODES = BASICS.lessons.map((id) => ({ id, kind: 'lesson', region: BASICS.id }));
 
   // Flat list in unlock order: [{id, kind:'lesson'|'bot', region}]
   const NODES = REGIONS.flatMap((r) => [
@@ -646,5 +762,5 @@
   const demoSteps = (lesson) => lesson.demo.flatMap((s) =>
     (s.line ? s.line.map(([move, text], i) => (i ? { move, text } : { fen: START, move, text })) : [s]));
 
-  return { START, LESSONS, BOTS, REGIONS, NODES, demoSteps };
+  return { START, LESSONS, BOTS, REGIONS, NODES, BASICS, BASIC_NODES, demoSteps };
 });

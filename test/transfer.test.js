@@ -4,12 +4,12 @@ const assert = require('node:assert/strict');
 const { Progress, KEY } = require('../js/progress.js');
 const { encode, decode, MAX } = require('../js/transfer.js');
 const { Game } = require('../js/rules.js');
-const { NODES } = require('../js/content.js');
+const { NODES, BASIC_NODES } = require('../js/content.js');
 
 const memory = (init = {}) => ({ d: init, getItem(k) { return this.d[k] ?? null; }, setItem(k, v) { this.d[k] = v; } });
 const MAP_GAME = { bot: 'fox', side: 'b', coach: false, moves: ['e2e4', 'e7e5'] };
 const FREE_GAME = { bot: 'griffin', side: 'w', coach: true, moves: ['d2d4'] };
-const RAW = { stars: { free: 3, defend: 1 }, game: MAP_GAME, free: FREE_GAME, name: 'Оля' };
+const RAW = { stars: { free: 3, defend: 1 }, game: MAP_GAME, free: FREE_GAME, name: 'Оля', map: 2 };
 
 // A code with a right checksum around any content, as a forger would make it.
 function checksum(text) {
@@ -22,8 +22,8 @@ const forge = (change) => wrap(JSON.stringify({ ...RAW, name: null, ...change })
 
 test('export, reset, import brings back stars, name and both games', () => {
   const s = memory();
-  const p = new Progress(NODES, s);
-  NODES.forEach((n, i) => p.complete(n.id, 1 + (i % 3)));
+  const p = new Progress(NODES, s, BASIC_NODES);
+  [...NODES, ...BASIC_NODES].forEach((n, i) => p.complete(n.id, 1 + (i % 3)));
   p.setName('Їжачок 🦔 «Ґ»');
   p.setGame(MAP_GAME);
   p.setGame(FREE_GAME, 'free');
@@ -34,12 +34,12 @@ test('export, reset, import brings back stars, name and both games', () => {
   assert.equal(p.isEmpty(), true);
   assert.equal(p.replace(decode(code).data), true);
   assert.deepEqual(p.data, before);
-  assert.deepEqual(new Progress(NODES, s).data, before, 'and after a reload');
+  assert.deepEqual(new Progress(NODES, s, BASIC_NODES).data, before, 'and after a reload');
 });
 
 test('the format stays readable: a code made by version 1.0.0', () => {
   const code = 'PAWNQUEST1.eyJzdGFycyI6eyJmcmVlIjozfSwiZ2FtZSI6bnVsbCwiZnJlZSI6bnVsbCwibmFtZSI6Ilx1MDQxZVx1MDQzYlx1MDQ0ZiJ9.e92bc7e6';
-  assert.deepEqual(decode(code), { data: { stars: { free: 3 }, game: null, free: null, name: 'Оля' } });
+  assert.deepEqual(decode(code), { data: { stars: { free: 3 }, game: null, free: null, name: 'Оля', map: 2 } });
 });
 
 test('an old save without name and free game can be exported', () => {
@@ -96,7 +96,7 @@ test('garbage, cut and mistyped codes are refused', () => {
 });
 
 test('a newer format, lesson or bot asks to update the game', () => {
-  for (const code of ['PAWNQUEST2.{anything}', wrap(JSON.stringify(RAW), 12), forge({ stars: { free: 3, someday: 1 } }),
+  for (const code of ['PAWNQUEST2.{anything}', wrap(JSON.stringify(RAW), 12), forge({ stars: { free: 3, someday: 1 } }), forge({ map: 3 }),
     forge({ game: { ...MAP_GAME, bot: 'phoenix' } }), forge({ free: { ...FREE_GAME, bot: 'toString' } })]) {
     assert.deepEqual(decode(code), { error: 'newer' }, code);
   }
@@ -107,6 +107,7 @@ test('a right checksum does not let wrong values in', () => {
   assert.ok(decode(forge({})).data);
   const bad = [
     ...[0, 4, -1, 1.5, '3', null, true, [3], {}].map((s) => forge({ stars: { free: s } })),
+    ...[0, -1, 1.5, '2', null, {}].map((map) => forge({ map })),
     ...[5, {}, [], ' Оля', 'а\nб', 'я'.repeat(21)].map((name) => forge({ name })),
     ...[5, 'x', [], {}, true].map((g) => forge({ game: g })),
     ...['', 'wb', null, ['w']].map((side) => game({ side })),
@@ -121,7 +122,7 @@ test('unknown fields are dropped and prototypes stay clean', () => {
   const json = JSON.stringify({ ...clean, extra: 1, game: { ...MAP_GAME, extra: 1 } });
   assert.deepEqual(decode(wrap(json)), { data: clean });
   assert.deepEqual(decode(wrap('{"stars":{"__proto__":3},"game":null,"free":null,"name":null}')), { error: 'newer' });
-  assert.deepEqual(Object.keys(decode(wrap(json.replace('{', '{"__proto__":{"x":1},'))).data), ['stars', 'game', 'free', 'name']);
+  assert.deepEqual(Object.keys(decode(wrap(json.replace('{', '{"__proto__":{"x":1},'))).data), ['stars', 'game', 'free', 'name', 'map']);
   assert.equal({}.x, undefined);
 });
 

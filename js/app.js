@@ -1,16 +1,19 @@
-// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>  #/play  #/parents
+// Screens and flow: map, lesson, bot game. Routes: #/  #/lesson/<id>  #/bot/<id>  #/play  #/basics  #/parents
 (function () {
   'use strict';
   const { Game } = window.ChessRules;
   const { Session, starsFor } = window.ChessTasks;
-  const { LESSONS, BOTS, REGIONS, NODES, demoSteps } = window.ChessContent;
+  const { LESSONS, BOTS, REGIONS, NODES, BASICS, BASIC_NODES, demoSteps } = window.ChessContent;
   const { piece, NAMES, PORTRAITS, ICONS, star, stars } = window.ChessArt;
   const Board = window.ChessBoard;
   const Sound = window.ChessSound;
 
   let storage = null;
   try { storage = window.localStorage; } catch (e) { /* blocked: progress lives in memory */ }
-  const progress = new window.ChessProgress.Progress(NODES, storage);
+  const progress = new window.ChessProgress.Progress(NODES, storage, BASIC_NODES);
+
+  // Regions in the order of this save: old saves may keep the old one.
+  const regions = () => REGIONS.slice().sort((a, b) => progress.nodes.findIndex((n) => n.region === a.id) - progress.nodes.findIndex((n) => n.region === b.id));
 
   const app = document.getElementById('app');
   const $ = (sel) => app.querySelector(sel);
@@ -118,9 +121,9 @@
     if (m) Sound.play(game.inCheck() ? 'check' : m.captured ? 'capture' : m.castle ? 'castle' : 'move');
   }
 
-  function shell(title, portrait) {
+  function shell(title, portrait, back = '#/') {
     app.innerHTML = `<main class="play">
-      <header class="bar"><a class="round" href="#/" aria-label="До карти">${ICONS.back}</a><h1>${title}</h1><div class="dots"></div>${soundButton()}</header>
+      <header class="bar"><a class="round" href="${back}" aria-label="${back === '#/' ? 'До карти' : 'До списку фігур'}">${ICONS.back}</a><h1>${title}</h1><div class="dots"></div>${soundButton()}</header>
       <div class="table"><div class="board-host"></div>
         <section class="panel">
           <div class="talk"><div class="who">${portrait}</div><p class="say" role="status"></p></div>
@@ -213,10 +216,11 @@
     let n = 0;
     app.innerHTML = `<main class="map">
       <header class="top"><h1>Пішак-мандрівник</h1><p>${star(true)} <b>${progress.total()}</b> із ${NODES.length * 3} ${soundButton()}</p></header>
-      <div class="play-now"><p class="hello"><span></span> <button type="button" class="link" data-do="name"></button></p><a class="btn" href="#/play">${PORTRAITS.fox}<span>Вільна гра з ботом</span></a></div>
+      <div class="play-now"><p class="hello"><span></span> <button type="button" class="link" data-do="name"></button></p><a class="btn" href="#/play">${PORTRAITS.fox}<span>Вільна гра з ботом</span></a>
+        <a class="btn" href="#/basics"><i class="pic">${piece('w', 'n')}</i><span>Як ходять фігури<small>Якщо ще не знаєш</small></span></a></div>
       <div class="trail"><svg class="path" aria-hidden="true"><path class="todo"/><path class="done"/></svg>
-      ${REGIONS.map((r) => `<section class="region ${r.id}"><div class="sign"><h2>${r.title}</h2><p>${r.about}</p></div><ol>
-        ${NODES.filter((x) => x.region === r.id).map((x) => nodeHtml(x, n++, current)).join('')}</ol></section>`).join('')}
+      ${regions().map((r) => `<section class="region ${r.id}"><div class="sign"><h2>${r.title}</h2><p>${r.about}</p></div><ol>
+        ${progress.nodes.filter((x) => x.region === r.id).map((x) => nodeHtml(x, n++, current)).join('')}</ol></section>`).join('')}
       </div>
       <footer>${current ? '' : '<p class="finish">Усю стежку пройдено! Повертайся до будь-якого уроку чи суперника.</p>'}
         <a class="link" href="#/parents">Батькам</a></footer></main>`;
@@ -259,9 +263,18 @@
       const [px, py] = list[i - 1], my = (py + y) / 2;
       return `C${px} ${my} ${x} ${my} ${x} ${y}`;
     }).join('');
-    const at = current ? NODES.indexOf(current) : NODES.length - 1;
+    const at = current ? progress.nodes.indexOf(current) : NODES.length - 1;
     svg.querySelector('.todo').setAttribute('d', line(pts));
     svg.querySelector('.done').setAttribute('d', line(pts.slice(0, at + 1)));
+  }
+
+  // ---------- How the pieces move: a list beside the map, everything is open ----------
+
+  function showBasics() {
+    app.innerHTML = `<header class="bar"><a class="round" href="#/" aria-label="До карти">${ICONS.back}</a><h1>${BASICS.title}</h1>${soundButton()}</header>
+      <main class="basics region"><div class="sign"><p>${BASICS.about}</p></div>
+      <ol>${BASIC_NODES.map((n, i) => nodeHtml(n, i, null)).join('')}</ol>
+      <p class="onward">Уже знаєш, як ходять фігури?</p><a class="btn main" href="#/">До карти</a></main>`;
   }
 
   // ---------- Parents ----------
@@ -273,8 +286,8 @@
     app.innerHTML = `<header class="bar"><a class="round" href="#/" aria-label="До карти">${ICONS.back}</a><h1>Батькам</h1></header>
       <main class="parents">
       <section><h2>Чого вчить гра</h2>
-        <p>Гра для дітей 7–9 років, які вже знають, як ходять фігури. Уроків: ${Object.keys(LESSONS).length}, суперників-ботів: ${Object.keys(BOTS).length}. Є й вільна гра з підказками тренера.</p>
-        ${REGIONS.map((r) => `<h3>${r.title}</h3><p>${r.about}</p><ul>${r.lessons.map((id) =>
+        <p>Гра для дітей 7–9 років, які вже знають, як ходять фігури. Для тих, хто ще не знає, є окремий розділ «${BASICS.title}»: він необов’язковий і відкритий завжди. Уроків на карті: ${NODES.filter((n) => n.kind === 'lesson').length}, суперників-ботів: ${Object.keys(BOTS).length}. Є й вільна гра з підказками тренера.</p>
+        ${[BASICS, ...regions()].map((r) => `<h3>${r.title}</h3><p>${r.about}</p><ul>${r.lessons.map((id) =>
           `<li>${LESSONS[id].title}<small>${LESSONS[id].short}</small></li>`).join('')}</ul>`).join('')}</section>
       <section class="transfer"><h2>Зберегти або перенести прогрес</h2>
         <p>Копія містить зірки, ім’я та незавершені партії. Вона стане в пригоді після очищення браузера або на іншому пристрої.</p>
@@ -319,7 +332,7 @@
   }
 
   // Contains the player's name: show it as text, never as HTML.
-  const describe = (p) => `Зірок: ${p.total()}. ${p.data.name ? `Ім’я: ${p.data.name}. ` : ''}Незавершених партій: ${[p.data.game, p.data.free].filter((g) => g && g.moves.length).length}.`;
+  const describe = (p) => `Зірок: ${p.everything()}. ${p.data.name ? `Ім’я: ${p.data.name}. ` : ''}Незавершених партій: ${[p.data.game, p.data.free].filter((g) => g && g.moves.length).length}.`;
 
   function transferControls() {
     const { encode, decode, MAX } = window.ChessTransfer;
@@ -368,7 +381,7 @@
         note('.restored', `Прогрес відновлено. ${describe(progress)}${kept ? '' : ' Але браузер не дозволяє його зберегти: прогрес зникне, коли ви закриєте сторінку.'}`, kept ? 'yay' : 'oops');
       };
       if (progress.isEmpty()) { apply(); return; }
-      const incoming = new window.ChessProgress.Progress(NODES, null);
+      const incoming = new window.ChessProgress.Progress(NODES, null, BASIC_NODES);
       incoming.data = data;
       const { box } = dialog(`<h2>Замінити прогрес?</h2><p><b>Зараз тут</b><br><span class="now"></span></p><p><b>Буде після заміни</b><br><span class="then"></span></p>
         <p>Теперішній прогрес зникне.</p>
@@ -425,7 +438,8 @@
 
   function showLesson(id) {
     const lesson = LESSONS[id], steps = demoSteps(lesson), tasks = lesson.tasks;
-    shell(lesson.title, piece('w', 'n'));
+    const basic = BASICS.lessons.includes(id);
+    shell(lesson.title, basic ? piece(lesson.icon[0], lesson.icon[1]) : piece('w', 'n'), basic ? '#/basics' : '#/');
     let session = null, slips = 0;
     const board = new Board($('.board-host'), {
       targets: (from) => targetsOf(session.game)(from),
@@ -459,6 +473,7 @@
       if (board.black) board.flip(false);
       board.arrows([]);
       board.mark('glow', []);
+      board.mark('aim', []);
       if (step.fen && step.move) { board.show(before(game), { animate: false }); later(reveal, 700); }
       else reveal();
       say(step.text);
@@ -484,6 +499,7 @@
       board.mark('glow', []);
       board.arrows([]);
       board.flip(s.side === 'b');
+      board.mark('aim', t.marks || []);
       const rows = () => {
         $('.extra').innerHTML = `<p class="count">Завдання ${n + 1} з ${tasks.length}. ${s.side === 'w' ? 'Ти граєш білими.' : 'Ти граєш чорними.'}${s.long && !s.done ? ` Залишилось ходів: ${s.left}.` : ''}</p>`;
       };
@@ -594,10 +610,10 @@
       say(got === 3 ? (name ? `Неймовірно! ${name} здобуває три зірки!` : 'Три зірки! Неймовірно!') : got === 2 ? 'Дві зірки! Дуже добре.' : 'Урок пройдено! Повтори його, щоб здобути більше зірок.', 'yay');
       $('.extra').innerHTML = `<div class="prize">${stars(got)}</div>`;
       actions([
-        next ? button('next', next.kind === 'bot' ? 'До суперника!' : 'Наступний урок', 'main', 'next') : '',
+        next ? button('next', next.kind === 'bot' ? 'До суперника!' : 'Наступний урок', 'main', 'next') : button('map', 'До карти', 'main'),
         button('again', 'Ще раз', '', 'again'),
-        button('play', 'Спробувати у грі', 'quiet'),
-      ], { play: () => { location.hash = '#/play'; }, next: () => go(next), again: () => { slips = 0; demo(0); } });
+        basic ? '' : button('play', 'Спробувати у грі', 'quiet'),
+      ], { map: () => { location.hash = '#/'; }, play: () => { location.hash = '#/play'; }, next: () => go(next), again: () => { slips = 0; demo(0); } });
       focusMain();
     }
 
@@ -896,10 +912,13 @@
   function route() {
     cleanup.splice(0).forEach((f) => f());
     const [, kind, id] = location.hash.split('/');
-    const node = NODES.find((n) => n.kind === kind && n.id === id);
+    const node = [...NODES, ...BASIC_NODES].find((n) => n.kind === kind && n.id === id);
     if (kind === 'play') {
       window.scrollTo(0, 0);
       showBot();
+    } else if (kind === 'basics') {
+      window.scrollTo(0, 0);
+      showBasics();
     } else if (kind === 'parents') {
       window.scrollTo(0, 0);
       showParents();
